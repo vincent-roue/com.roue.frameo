@@ -1,5 +1,6 @@
 'use strict';
 const Homey = require('homey');
+const { ExternalQueues } = require('./lib/relay');
 const { FrameoEngine } = require('./lib/frameo-engine');
 const { FrameoGallery } = require('./lib/frameo-gallery');
 const { PreviewCache } = require('./lib/device-preview');
@@ -24,7 +25,7 @@ const ERROR_KEYS = Object.freeze({
   TRANSFER_CANCELLED: 'errors.transfer_cancelled', TRANSFER_JOURNAL_FAILED: 'errors.transfer_journal_failed',
   DISPLAY_PHOTO_NOT_FOUND: 'errors.display_photo_not_found', DISPLAY_UNVERIFIED: 'gallery.errors.display_uncertain',
   MEDIA_NOT_FOUND: 'errors.display_media_missing', PERMISSION_REQUIRED: 'gallery.errors.permission',
-  ACCESS_MODE_SEND: 'gallery.errors.send_only', CONNECTION_FAILED: 'errors.frame_unavailable',
+  ACCESS_MODE_SEND: 'gallery.errors.send_only', CONNECTION_FAILED: 'errors.frame_unavailable', CONNECTION_REFUSED: 'errors.frame_refused',
 });
 
 module.exports = class FrameoApp extends Homey.App {
@@ -45,6 +46,8 @@ module.exports = class FrameoApp extends Homey.App {
     this.transfers = new FrameoTransfers(this);
     this.uploads = new FrameoUploads(this);
     this.mediaMonitor = new FrameoMediaMonitor(this);
+    this.relay = new ExternalQueues(this);
+    await this.relay.start().catch(() => this.log('Optional queues not configured.'));
     this.registerWidgets();
     this.registerFlows();
     this.readyPromise = Promise.all([this.engine.probe(), this.groups.ready, this.transfers.ready, this.uploads.ready]).then(([probe]) => {
@@ -90,6 +93,17 @@ module.exports = class FrameoApp extends Homey.App {
     this.photoFailed = this.homey.flow.getDeviceTriggerCard('photo_failed');
     this.mediaDetected = this.homey.flow.getDeviceTriggerCard('media_detected');
     this.frameBackOnline = this.homey.flow.getDeviceTriggerCard('frame_back_online');
+    this.frameOffline = this.homey.flow.getDeviceTriggerCard('frame_offline');
+    this.pendingChanged = this.homey.flow.getDeviceTriggerCard('pending_changed');
+    this.externalPendingChanged = this.homey.flow.getDeviceTriggerCard('external_pending_changed');
+    this.relayStatusChanged = this.homey.flow.getDeviceTriggerCard('relay_status_changed');
+    this.homey.flow.getActionCard('external_retry_pending').registerRunListener(async ({device}) => { await device.retryPending(); return true; });
+    this.homey.flow.getConditionCard('external_photos_waiting').registerRunListener(async ({device}) => device.pendingCount() > 0);
+    this.batchComplete = this.homey.flow.getTriggerCard?.('batch_complete');
+    this.homey.flow.getActionCard('retry_pending').registerRunListener(async ({device}) => {
+      try { await device.retryPending(); return true; } catch (error) { throw this.localizedError(error); }
+    });
+    this.homey.flow.getConditionCard('photos_waiting').registerRunListener(async ({device}) => device.pendingCount() > 0);
     const display = this.homey.flow.getActionCard('display_saved_photo');
     display.registerArgumentAutocompleteListener('photo', async (query, args) => {
       const frameId = args?.device?.getData?.()?.id;
@@ -121,7 +135,9 @@ module.exports = class FrameoApp extends Homey.App {
       card.registerArgumentAutocompleteListener('group', async query => {
         const search = typeof query === 'string' ? query.trim().slice(0, 80).toLocaleLowerCase() : '';
         return (await this.groups.list()).groups.filter(group => group.name.toLocaleLowerCase().includes(search))
-          .map(group => ({ id: group.id, name: group.name }));
+          .map(group => ({ id: group.id, name: group.name, ...(group.frameIds?.length ? { description: group.frameIds.map(id => {
+            try { return this.getDevice(id).getName(); } catch { return '…'; }
+          }).join(', ').slice(0, 180) } : {}) }));
       });
       card.registerRunListener(async args => {
         await this.queueGroupTransfer(args.group?.id, kind, kind === 'url' ? args.url : args.droptoken, args); return true;
@@ -138,11 +154,16 @@ module.exports = class FrameoApp extends Homey.App {
       }
     });
   }
+  async onBatchComplete(report) {
+    if (this.stopping || !this.batchComplete) return;
+    await this.batchComplete.trigger({ reference: report.id, target: report.targetName || '', status: report.status,
+      photos: report.photoCount, succeeded: report.summary.succeeded, failed: report.summary.failed, uncertain: report.summary.uncertain });
+  }
   async pairFrame(code, senderName = 'Homey', mode = 'send') {
     await this.waitUntilReady();
     const frame = await this.engine.pair(code, { name: senderName });
     return { name: frame.name, data: { id: frame.peer }, store: { peer: frame.peer, access_mode_initialized: true },
-      settings: { sender_name: senderName, photo_access_mode: mode === 'manage' ? 'manage' : 'send' } };
+      settings: { sender_name: senderName, photo_access_mode: ['view', 'manage'].includes(mode) ? mode : 'send' } };
   }
   async transfer(device, kind, source, args = {}) {
     return this.queueTransfer(device, kind, source, args);
@@ -177,11 +198,13 @@ module.exports = class FrameoApp extends Homey.App {
       uploads: this.uploads?.stats() || { sessions: 0, bytes: 0, maxBytes: 16 * 1024 * 1024 },
       mediaIndex: this.engine.mediaIndexStats?.() || null,
       performance: this.engine.performanceStats?.() || null,
-      pendingTransfers: this.transferQueue.length + Number(this.activeTransfer),
+      pendingTransfers: this.transfers?.runtime?.size ?? (this.transferQueue.length + Number(this.activeTransfer)),
+      waiting: this.transfers?.pendingCount?.() || 0,
       devices: this.getDevices().map(device => device.publicStatus()) };
   }
   async onUninit() {
     this.stopping = true;
+    this.relay?.close();
     let devices = [];
     try { devices = this.getDevices(); } catch { /* The driver can already be gone during shutdown. */ }
     for (const device of devices) device.refreshScheduler?.close();

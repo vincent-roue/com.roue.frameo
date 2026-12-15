@@ -62,7 +62,7 @@ test('French accents and emoji are bounded by Unicode characters, not split byte
     assert.equal(Array.from(request.caption).length, 1000);
     assert.equal(request.caption, 'é😀'.repeat(500));
     assert(!request.name.includes('\ufffd')); assert(!request.caption.includes('\ufffd'));
-    return success({ mediaId: '1', bytes: PNG.length, confirmed: true });
+    return success({ peer: PEER, mediaId: '1', bytes: PNG.length, confirmed: true });
   } });
   await engine.sendImage(PEER, image(), { name, caption });
 });
@@ -227,7 +227,7 @@ test('redirects are bounded; credentials and non-HTTP schemes are rejected', asy
     if (request.url === '/image') { response.writeHead(200, { 'Content-Type': 'image/png' }); return response.end(PNG); }
     response.writeHead(302, { Location: request.url === '/start' ? '/image' : '/loop' }); response.end();
   });
-  const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ mediaId: '1', bytes: PNG.length, confirmed: true }) });
+  const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ peer: PEER, mediaId: '1', bytes: PNG.length, confirmed: true }) });
   await engine.sendUrl(PEER, base + '/start');
   await assert.rejects(engine.sendUrl(PEER, base + '/loop'), { code: 'DOWNLOAD_FAILED' });
   for (const value of ['file:///secret', 'http://user:password@127.0.0.1/photo', 'data:image/png;base64,x']) await assert.rejects(engine.sendUrl(PEER, value), { code: 'URL_INVALID' });
@@ -302,4 +302,12 @@ test('subprocess receives JSON on stdin and accepts structured failure exit', as
 test('subprocess that never replies is terminated by its runtime bound', async () => {
   await assert.rejects(runEngineProcess({ binaryPath: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'],
     request: { operation: 'probe' }, timeoutMs: 30 }), { code: 'TIMEOUT' });
+});
+
+test('a receipt must identify the exact requested peer',async()=>{
+  for (const peer of [undefined, 'cd'.repeat(32)]) {
+    const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ peer, mediaId:'1',bytes:PNG.length,confirmed:true }) });
+    await assert.rejects(engine.sendImage(PEER,image()), {code:'SEND_UNVERIFIED'});
+    await engine.close();
+  }
 });

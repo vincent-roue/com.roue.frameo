@@ -203,3 +203,7 @@ Messages are fixed, do not interpolate request data or upstream errors, and
 never include a pairing code, key, or private configuration. Processes exit
 normally after writing such a response. A malformed/missing process response
 is a wrapper error.
+
+## Local 0.15.0 changes
+
+The embedded source retains the upstream base revision in probe responses. The shared reader and both Homey readers accept inbound prefix 18 and 20. The writer emits 18. Fragmented response handling now also covers visibility changes. See engine/UPSTREAM.json and the native regression tests.

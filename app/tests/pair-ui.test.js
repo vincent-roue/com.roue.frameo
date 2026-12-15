@@ -11,8 +11,8 @@ const source = fs.readFileSync(path.join(folder, 'pair-ui.js'), 'utf8');
 const ids = ['pair-form', 'code', 'sender', 'submit', 'status', 'error', 'scan', 'refresh', 'manual-divider',
   'qr-file', 'scanner-overlay', 'scanner-video', 'scanner-canvas', 'scanner-close', 'scanner-photo', 'scanner-status',
   'access-mode-options', 'access-mode-send', 'access-mode-view', 'access-mode-manage', 'access-enable-copy', 'connection-content', 'access-guide', 'access-guide-title',
-  'access-sender', 'access-status', 'access-error', 'access-verify', 'access-later', 'access-back', 'manage-access'];
-const repairOnlyIds = new Set(['refresh', 'access-back', 'manage-access']);
+  'access-sender', 'access-status', 'access-error', 'access-verify', 'access-later', 'access-back', 'manage-access', 'access-enable-view'];
+const repairOnlyIds = new Set(['refresh', 'access-back', 'manage-access', 'access-enable-view']);
 const clone = value => JSON.parse(JSON.stringify(value));
 
 class Element {
@@ -98,7 +98,8 @@ test('gallery and widget onboarding only requires viewing permission', async () 
   } });
   ui.elements.code.value = '1234567890';
   await ui.submit();
-  assert.equal(ui.calls.emit[0].payload.mode, 'manage');
+  assert.equal(ui.calls.emit[0].payload.mode, 'view');
+  assert.equal(ui.calls.create[0].settings.photo_access_mode, 'view');
   assert.equal(ui.calls.done, 0);
   assert.equal(ui.elements['access-enable-copy'].textContent, 'translation:access.guide_enable_view');
   await ui.elements['access-verify'].dispatch('click');
@@ -338,7 +339,7 @@ test('repair opens management instructions for the existing device without a cod
   const peer = 'ab'.repeat(32);
   const ui = view({ repair: true, emit: async (event, payload) => {
     if (event === 'get_access_state') {
-      assert.deepEqual(clone(payload), { mode: 'manage' });
+      assert.deepEqual(clone(payload), {});
       return { peer, senderName: 'Homey salon', mode: 'manage', mayView: false, mayManage: false };
     }
     assert.equal(event, 'check_permissions'); return { peer, mayView: true, mayManage: true };
@@ -386,4 +387,59 @@ test('pairing uses Homey language before the phone language and supports all fou
   assert.equal(fallback.document.documentElement.lang, 'nl');
   const unsupported = view({ navigator: { language: 'es-ES' }, translate: key => key });
   assert.equal(unsupported.document.documentElement.lang, 'en');
+});
+
+test('opening the repair guide reads access without escalating, enabling view requires an explicit action', async () => {
+  const peer = 'ab'.repeat(32);
+  const ui = view({ repair: true, emit: async (event, payload) => {
+    if (event === 'get_access_state') return { peer, mode: 'send', mayView: true, mayManage: true };
+    assert.equal(payload.peer, peer);
+    return { peer, mode: 'view', mayView: true, mayManage: true };
+  } });
+  await ui.elements['manage-access'].dispatch('click');
+  assert.deepEqual(ui.calls.emit, [{ event: 'get_access_state', payload: {} }]);
+  assert.equal(ui.elements['access-verify'].hidden, true);
+  assert.equal(ui.elements['access-enable-view'].hidden, false);
+  assert.equal(ui.elements['access-status'].textContent, '');
+  await ui.elements['access-enable-view'].dispatch('click');
+  assert.equal(ui.elements['access-enable-view'].hidden, true);
+  assert.equal(ui.elements['access-verify'].hidden, false);
+  assert.equal(ui.elements['access-enable-copy'].textContent, 'translation:access.guide_enable_view');
+  await ui.elements['access-verify'].dispatch('click');
+  assert.equal(ui.calls.done, 1);
+  assert.deepEqual(ui.calls.emit.map(call => call.event), ['get_access_state', 'enable_view', 'check_permissions']);
+});
+
+test('partial pairing and repair wait for confirmation without submitting another code or creating early', async () => {
+  for (const repair of [true, false]) {
+    let checks = 0;
+    const peer = 'ab'.repeat(32);
+    const ui = view({ repair, accessMode: 'view', emit: async (event, payload) => {
+      if (event === 'pair_frame') return { pendingConfirmation: true };
+      assert.equal(event, 'resume_pairing');
+      assert.deepEqual(clone(payload), {});
+      if (++checks === 1) throw Error('Unavailable');
+      return repair ? { repaired: true, peer, mode: 'view' } : { data: { id: peer }, settings: { photo_access_mode: 'view' } };
+    } });
+    ui.elements.code.value = '1234567890'; await ui.submit();
+    assert.equal(ui.elements.code.value, '');
+    assert.equal(ui.elements.code.disabled, true);
+    assert.equal(ui.elements.status.textContent, 'translation:pair.pending_confirmation');
+    assert.equal(ui.elements.submit.textContent, 'translation:repair.refresh');
+    assert.equal(ui.elements.submit.disabled, false);
+    ui.scanner.onCode('1234567890');
+    assert.equal(ui.elements.code.value, '');
+    await ui.submit();
+    assert.equal(ui.elements.error.textContent, 'Unavailable');
+    assert.equal(ui.elements.submit.disabled, false);
+    assert.equal(ui.calls.create.length, 0);
+    assert.equal(ui.calls.done, 0);
+    await ui.submit();
+    assert.equal(ui.calls.create.length, repair ? 0 : 1);
+    assert.equal(ui.elements['access-guide'].hidden, false);
+    assert.equal(ui.elements['access-enable-copy'].textContent, 'translation:access.guide_enable_view');
+    assert.deepEqual(ui.calls.emit.map(call => call.event), ['pair_frame', 'resume_pairing', 'resume_pairing']);
+    await ui.elements['access-later'].dispatch('click');
+    assert.equal(ui.calls.done, 1);
+  }
 });

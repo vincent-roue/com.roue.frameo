@@ -91,7 +91,7 @@ test('opt-in deferral keeps one prepared photo and resumes only the pending fram
   assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 1);
 });
 
-test('default, unproved connection failure and uncertain send never enter deferred delivery', async t => {
+test('explicit opt-out, unproved connection failure and uncertain send never enter deferred delivery', async t => {
   const f = fixture(t, { send: id => {
     if (id === A) throw offlineBeforeSend();
     if (id === B) throw Object.assign(new Error('unproved'), { code: 'CONNECTION_FAILED' });
@@ -127,7 +127,7 @@ test('retained photos obey the aggregate byte cap and expire without launching a
   holdForeground = true;
   const foreground = await f.app.transfers.enqueueManual({ frameId: C, url: 'https://example.test/a.jpg' });
   await waitUntil(() => f.calls.filter(([kind]) => kind === 'send').length === 4);
-  now += 24 * 60 * 60 * 1000;
+  now += 48 * 60 * 60 * 1000;
   f.app.transfers.resumeWaiting();
   await waitUntil(() => ids.every(id => !f.app.transfers.runtime.has(id)));
   for (const id of ids) assert.equal((await f.app.transfers.get(id)).job.results[0].code, 'TRANSFER_DEFERRED_EXPIRED');
@@ -181,7 +181,7 @@ test('one group photo is prepared once, snapshots survive edits, and other recei
   });
   const job = (await f.app.transfers.get(manual.jobId)).job;
   assert.deepEqual(job.results.map(value => value.status), ['succeeded', 'failed', 'succeeded']);
-  assert.deepEqual(job.summary, { total: 3, succeeded: 2, failed: 1, uncertain: 0 });
+  assert.deepEqual(job.summary, { total: 3, succeeded: 2, failed: 1, uncertain: 0, waiting: 0 });
   assert.equal(job.initiator, 'manual'); assert.equal(job.targetName, 'Tous'); assert.equal(streams, 1);
   assert.equal(f.calls.filter(call => call[0] === 'prepare').length, 2);
   assert.equal(f.calls.filter(call => call[0] === 'dispose').length, 2);
@@ -262,4 +262,303 @@ test('journal bounds history and does not clear active jobs or turn storage fail
   const denied = fixture(t, { onSave: key => { if (key === JOURNAL_KEY) throw Error('private storage error'); } });
   await assert.rejects(denied.app.transfers.enqueueManual({ frameId: A, url: 'https://private.invalid/a.jpg' }), { code: 'TRANSFER_JOURNAL_FAILED' });
   assert.deepEqual(denied.calls, []); assert.equal(denied.app.transfers.sourceMemory, 0);
+});
+
+test('default deferral uses independent frame clocks, updates counts and retries only the requested recipients', async t => {
+  const start = Date.parse('2026-12-01T10:00:00Z'), minute = 60000;
+  let now = start;
+  const reachable = new Set([A]), updates = [];
+  const f = fixture(t, { timing: { now: () => now }, send: id => {
+    if (reachable.has(id)) return { confirmed: true, mediaId: '23' };
+    if (id === B) throw Object.assign(new Error('refused'), { code: 'CONNECTION_REFUSED', beforeSend: true });
+    throw offlineBeforeSend();
+  } });
+  const transfers = f.app.transfers;
+  f.devices[1].getSetting = key => key === 'retry_minutes' ? 1 : undefined;
+  f.devices[2].getSetting = () => 1441; // Out of range falls back to two hours.
+  for (const device of f.devices) device.updatePendingCount = () => {
+    const id = device.getData().id;
+    updates.push([id, transfers.pendingCount(id)]);
+    return new Promise(() => {}); // Never delay an actual transfer.
+  };
+  const group = (await f.app.groups.save({ name: 'Famille', frameIds: [A, B, C] })).group;
+  const { jobId } = await transfers.enqueueManual({ groupId: group.id, data: 'AQ==', mime: 'image/jpeg' });
+  const parked = () => transfers.runtime.get(jobId)?.retryAt != null;
+  await waitUntil(parked);
+  const { jobs: [job], deferred: stats } = await transfers.history();
+  assert.equal(job.summary.waiting, 2);
+  assert.equal(job.results[1].code, 'CONNECTION_REFUSED');
+  assert.equal(Date.parse(job.results[1].nextRetryAt), start + minute);
+  assert.equal(Date.parse(job.results[2].nextRetryAt), start + 120 * minute);
+  assert.equal(Date.parse(job.expiresAt), start + 2880 * minute);
+  assert.deepEqual(stats, { jobs: 1, bytes: 32, maxJobs: 4, maxBytes: 16 * 1024 * 1024,
+    waiting: 2, ttlMs: 2880 * minute, cleanupFailed: false });
+  assert.equal(transfers.pendingCount(A), 0);
+  assert.equal(transfers.pendingCount(B), 1);
+  assert.equal(transfers.pendingCount(), 2);
+  now += minute;
+  transfers.resumeWaiting();
+  await waitUntil(parked);
+  const again = (await transfers.get(jobId)).job;
+  assert.deepEqual(again.results.map(item => item.attempts), [1, 2, 1]);
+  assert.equal(Date.parse(again.results[1].nextRetryAt), start + 2 * minute);
+  assert.equal(again.results[2].nextRetryAt, job.results[2].nextRetryAt);
+  assert.equal(transfers.retryIntervalChanged(B, 10), 1);
+  assert.equal(transfers.runtime.get(jobId).retryAt, now + 10 * minute);
+  reachable.add(C);
+  assert.deepEqual(await transfers.forceRetry(C), { scheduled: 1 });
+  await waitUntil(() => parked() && transfers.pendingCount(C) === 0);
+  assert.deepEqual(await transfers.forceRetry(C), { scheduled: 0 });
+  assert.deepEqual(await transfers.forceRetry(A), { scheduled: 0 });
+  reachable.add(B);
+  now += 10 * minute;
+  transfers.resumeWaiting();
+  await waitUntil(() => !transfers.runtime.has(jobId));
+  assert.equal((await transfers.get(jobId)).job.status, 'succeeded');
+  assert.deepEqual(f.calls.filter(([kind]) => kind === 'send').map(([, id]) => id), [A, B, C, B, C, B]);
+  assert.deepEqual(updates, [[B, 1], [C, 1], [B, 0], [B, 1], [C, 0], [B, 0]]);
+  assert.equal(transfers.deferredStats().bytes, 0);
+});
+
+test('cancel only waiting members, keep their shared file until the final cancellation, and never retry afterwards', async t => {
+  const f = fixture(t, { send: id => {
+    if (id === A) return { confirmed: true, mediaId: '55' };
+    throw offlineBeforeSend();
+  } });
+  const transfers = f.app.transfers;
+  const group = (await f.app.groups.save({ name: 'Home', frameIds: [A, B, C] })).group;
+  const { jobId } = await transfers.enqueueManual({ groupId: group.id, url: 'https://example.test/a.jpg' });
+  await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+  await assert.rejects(transfers.cancelWaiting(jobId, ''), { code: 'TRANSFER_TARGET_INVALID' });
+  await assert.rejects(transfers.forceRetry(''), { code: 'TRANSFER_TARGET_INVALID' });
+  assert.equal((await transfers.cancelWaiting(jobId, A)).cancelled, 0);
+  const first = await transfers.cancelWaiting(jobId, B);
+  assert.equal(first.cancelled, 1);
+  assert.equal(first.job.results[1].code, 'TRANSFER_CANCELLED');
+  assert.equal(first.job.results[1].nextRetryAt, undefined);
+  assert.equal(first.job.summary.waiting, 1);
+  assert.equal(transfers.deferredStats().jobs, 1);
+  assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 0);
+  assert.equal((await transfers.cancelWaiting(jobId, B)).cancelled, 0);
+  const last = await transfers.cancelWaiting(jobId);
+  assert.equal(last.cancelled, 1);
+  assert.equal(last.job.status, 'partial');
+  assert.deepEqual(last.job.results.map(item => item.status), ['succeeded', 'failed', 'failed']);
+  assert.equal((await transfers.cancelWaiting(jobId)).cancelled, 0);
+  assert.equal(transfers.deferredStats().jobs, 0);
+  assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 1);
+  assert.deepEqual(await transfers.forceRetry(B), { scheduled: 0 });
+  assert.deepEqual(await transfers.forceRetry(C), { scheduled: 0 });
+  assert.equal(f.events.filter(([kind]) => kind === 'failed').length, 2);
+});
+
+test('Flow URL and image tag defer by default, honour an explicit opt-out and never replay uncertain receipts', async t => {
+  let uncertain = false, reads = 0;
+  const f = fixture(t, { send: () => {
+    if (uncertain) throw Object.assign(new Error('unknown outcome'), { code: 'SEND_UNVERIFIED' });
+    throw offlineBeforeSend();
+  } });
+  const transfers = f.app.transfers;
+  const reports = [];
+  f.app.onBatchComplete = report => reports.push(report);
+  for (const [kind, source] of [['url', 'https://example.test/a.jpg'], ['image', { getStream() { reads++; } }]]) {
+    uncertain = false;
+    const { jobId } = await transfers.enqueueFlow({ frameId: A }, kind, source);
+    await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+    assert.equal(transfers.pendingCount(A), 1);
+    uncertain = true;
+    assert.equal((await transfers.forceRetry(A)).scheduled, 1);
+    await waitUntil(() => !transfers.runtime.has(jobId));
+    assert.equal((await transfers.get(jobId)).job.status, 'uncertain');
+    assert.equal((await transfers.forceRetry(A)).scheduled, 0);
+  }
+  assert.equal(reads, 1);
+  uncertain = false;
+  const optOut = await transfers.enqueueFlow({ frameId: A }, 'url', 'https://example.test/a.jpg', { defer: false });
+  await assert.rejects(transfers.waitFor(optOut.jobId), { code: 'TRANSFER_INCOMPLETE' });
+  assert.deepEqual(reports.map(job => [job.initiator, job.status, job.photoCount]),
+    [['flow', 'uncertain', 1], ['flow', 'uncertain', 1], ['flow', 'failed', 1]]);
+  assert.equal(f.calls.filter(([kind]) => kind === 'send').length, 5);
+});
+
+test('batches report only after closure and last terminal outcome, with no caption, source or receipt IDs', async t => {
+  let online = false;
+  const reports = [];
+  const f = fixture(t, { send: id => {
+    if (id === B && !online) throw offlineBeforeSend();
+    return { confirmed: true, mediaId: '1234567890123456789' };
+  } });
+  const transfers = f.app.transfers;
+  f.app.onBatchComplete = report => { reports.push(report); throw new Error('consumer failure'); };
+  const group = (await f.app.groups.save({ name: 'Our frames', frameIds: [A, B] })).group;
+  const { batchId } = await transfers.start({ groupId: group.id });
+  const input = { batchId, url: 'https://private.invalid/a.jpg', caption: 'sensitive caption' };
+  const first = await transfers.enqueueManual(input);
+  await waitUntil(() => transfers.runtime.get(first.jobId)?.retryAt != null);
+  const second = await transfers.enqueueManual({ ...input, defer: false });
+  await assert.rejects(transfers.waitFor(second.jobId), { code: 'TRANSFER_INCOMPLETE' });
+  assert.equal(reports.length, 0);
+  await transfers.finishBatch(batchId);
+  assert.equal(reports.length, 0);
+  online = true;
+  await transfers.forceRetry(B);
+  await waitUntil(() => reports.length > 0);
+  await transfers.finishBatch(batchId);
+  assert.equal(reports.length, 1);
+  const [report] = reports;
+  assert.equal(report.id, batchId);
+  assert.equal(report.photoCount, 2);
+  assert.equal(report.status, 'partial');
+  assert.deepEqual(report.summary, { total: 4, succeeded: 3, failed: 1, uncertain: 0, waiting: 0 });
+  assert.doesNotMatch(JSON.stringify(report), /private\.invalid|sensitive caption|1234567890123456789/);
+  assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 2);
+  assert.equal(transfers.batches.size, 0);
+  assert.equal(transfers.runtime.size, 0);
+});
+
+test('a batch cannot retain more than 24 photos and emits only on explicit closure', async t => {
+  const reports = [], f = fixture(t);
+  const transfers = f.app.transfers;
+  f.app.onBatchComplete = report => { reports.push(report); return new Promise(() => {}); };
+  const { batchId } = await transfers.start({ frameId: A });
+  const input = { batchId, url: 'https://example.test/photo.jpg' };
+  for (let i = 0; i < 24; i++) {
+    const { jobId } = await transfers.enqueueManual(input);
+    await transfers.waitFor(jobId, { timeoutMs: 1000 });
+  }
+  await assert.rejects(transfers.enqueueManual(input), { code: 'QUEUE_FULL' });
+  assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 24);
+  assert.equal(transfers.batches.get(batchId).results.length, 24);
+  assert.equal(reports.length, 0);
+  await transfers.finishBatch(batchId);
+  assert.equal(reports.length, 1);
+  assert.equal(reports[0].photoCount, 24);
+  assert.equal(reports[0].status, 'succeeded');
+});
+
+test('cancellation and expiry while a resumed worker waits on another operation prevent a late send', async t => {
+  for (const action of ['cancel', 'expire']) {
+    let now = Date.parse('2026-12-01T10:00:00Z');
+    const gate = deferred(), f = fixture(t, { timing: { now: () => now }, send: () => { throw offlineBeforeSend(); } });
+    const transfers = f.app.transfers;
+    f.devices[0].getSetting = () => 1440;
+    const { jobId } = await transfers.enqueueManual({ frameId: A, url: 'https://example.test/a.jpg' });
+    await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+    const { job } = await transfers.get(jobId);
+    assert.equal(Date.parse(job.results[0].nextRetryAt), now + 1440 * 60000);
+    assert(Date.parse(job.results[0].nextRetryAt) < Date.parse(job.expiresAt));
+    f.devices[0].operation = { kind: 'refresh', promise: gate.promise };
+    assert.equal((await transfers.forceRetry(A)).scheduled, 1);
+    transfers.resumeWaiting();
+    assert.equal(transfers.active?.job.id, jobId);
+    if (action === 'cancel') assert.equal((await transfers.cancelWaiting(jobId, A)).cancelled, 1);
+    else now = Date.parse(job.expiresAt);
+    assert.equal((await transfers.forceRetry(A)).scheduled, 0);
+    gate.resolve();
+    await waitUntil(() => !transfers.runtime.has(jobId));
+    const final = (await transfers.get(jobId)).job;
+    assert.equal(final.results[0].code, action === 'cancel' ? 'TRANSFER_CANCELLED' : 'TRANSFER_DEFERRED_EXPIRED');
+    assert.equal(final.results[0].nextRetryAt, undefined);
+    assert.equal(f.calls.filter(([kind]) => kind === 'send').length, 1);
+    assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 1);
+  }
+});
+
+test('the fifth waiting photo fails safely and a cleanup failure prevents further disk use', async t => {
+  const f = fixture(t, { send: () => { throw offlineBeforeSend(); } });
+  const transfers = f.app.transfers;
+  const submit = async () => (await transfers.enqueueManual({ frameId: B, url: 'https://example.test/item.jpg' })).jobId;
+  let first;
+  for (let i = 0; i < 4; i++) {
+    const jobId = await submit();
+    if (!i) first = jobId;
+    await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+  }
+  assert.equal(transfers.pendingCount(B), 4);
+  assert.equal(transfers.deferredStats().jobs, 4);
+  const fifth = await submit();
+  await assert.rejects(transfers.waitFor(fifth), { code: 'TRANSFER_INCOMPLETE' });
+  assert.equal((await transfers.get(fifth)).job.results[0].code, 'TRANSFER_DEFERRED_LIMIT');
+  f.app.engine.disposePrepared = async () => { throw new Error('test cleanup failure'); };
+  await transfers.cancelWaiting(first);
+  assert.equal(transfers.deferredStats().cleanupFailed, true);
+  assert.equal(transfers.pendingCount(B), 3);
+  const afterFailure = await submit();
+  await assert.rejects(transfers.waitFor(afterFailure), { code: 'TRANSFER_INCOMPLETE' });
+  assert.equal((await transfers.get(afterFailure)).job.results[0].code, 'TRANSFER_DEFERRED_LIMIT');
+  assert.equal(transfers.pendingCount(B), 3);
+});
+
+test('stopping with a closed deferred batch releases its photo without triggering a completion Flow', async t => {
+  const reports = [], f = fixture(t, { send: () => { throw offlineBeforeSend(); } });
+  const transfers = f.app.transfers;
+  f.app.onBatchComplete = report => reports.push(report);
+  const { batchId } = await transfers.start({ frameId: A });
+  const { jobId } = await transfers.enqueueManual({ batchId, url: 'https://example.test/a.jpg' });
+  await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+  await transfers.finishBatch(batchId);
+  await transfers.close();
+  assert.equal(transfers.batches.size, 0);
+  assert.equal(transfers.runtime.size, 0);
+  assert.equal(f.calls.filter(([kind]) => kind === 'dispose').length, 1);
+  assert.deepEqual(reports, []);
+});
+
+test('a 1440-minute cadence allows a full retry and expires at 48 hours without a late duplicate', async t => {
+  const day = 1440 * 60000;
+  let now = Date.parse('2026-12-01T10:00:00Z');
+  const f = fixture(t, { timing: { now: () => now }, send: () => { throw offlineBeforeSend(); } });
+  f.devices[0].getSetting = () => 1440;
+  const transfers = f.app.transfers;
+  const { jobId } = await transfers.enqueueManual({ frameId: A, url: 'https://example.test/a.jpg' });
+  const parked = () => transfers.runtime.get(jobId)?.retryAt != null;
+  await waitUntil(parked);
+  now += day;
+  transfers.resumeWaiting();
+  await waitUntil(parked);
+  assert.equal((await transfers.get(jobId)).job.results[0].attempts, 2);
+  now += day;
+  assert.equal((await transfers.forceRetry(A)).scheduled, 0);
+  transfers.resumeWaiting();
+  await waitUntil(() => !transfers.runtime.has(jobId));
+  assert.equal((await transfers.get(jobId)).job.results[0].code, 'TRANSFER_DEFERRED_EXPIRED');
+  assert.equal(f.calls.filter(([kind]) => kind === 'send').length, 2);
+});
+
+test('removing a frame cancels all its waiting photos, fences queued work and lets other frames continue', async t => {
+  const gate = deferred();
+  let online = false;
+  const f = fixture(t, { send: id => {
+    if (id === A && !online) throw offlineBeforeSend();
+    if (id === B) return gate.promise;
+    return { confirmed: true, mediaId: '44' };
+  } });
+  const transfers = f.app.transfers;
+  const input = { frameId: A, url: 'https://example.test/a.jpg' };
+  const ids = [];
+  for (let i = 0; i < 2; i++) {
+    const { jobId } = await transfers.enqueueManual(input);
+    ids.push(jobId);
+    await waitUntil(() => transfers.runtime.get(jobId)?.retryAt != null);
+  }
+  const group = (await f.app.groups.save({ name: 'Family', frameIds: [B, A, C] })).group;
+  const active = await transfers.enqueueManual({ groupId: group.id, url: input.url });
+  await waitUntil(() => f.calls.some(([kind, id]) => kind === 'send' && id === B));
+  const queued = await transfers.enqueueManual(input);
+  const { batchId } = await transfers.start({ frameId: A });
+  assert.deepEqual(await transfers.cancelFrame(A), { cancelled: 2 });
+  assert.equal(transfers.pendingCount(A), 0);
+  for (const id of ids) assert.equal((await transfers.get(id)).job.results[0].code, 'TRANSFER_CANCELLED');
+  online = true;
+  gate.resolve({ confirmed: true, mediaId: '45' });
+  await waitUntil(() => !transfers.runtime.has(queued.jobId));
+  assert.deepEqual((await transfers.get(active.jobId)).job.results.map(item => item.status), ['succeeded', 'failed', 'succeeded']);
+  assert.equal((await transfers.get(queued.jobId)).job.results[0].code, 'FRAME_UNKNOWN');
+  const lateUpload = await transfers.enqueueManual({ batchId, url: input.url });
+  await transfers.finishBatch(batchId);
+  await waitUntil(() => !transfers.runtime.has(lateUpload.jobId));
+  assert.equal((await transfers.get(lateUpload.jobId)).job.results[0].code, 'FRAME_UNKNOWN');
+  // Only new work may target a re-paired frame.
+  await transfers.waitFor((await transfers.enqueueManual(input)).jobId);
+  assert.deepEqual(f.calls.filter(([kind]) => kind === 'send').map(([, id]) => id), [A, A, B, C, A]);
 });

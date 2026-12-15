@@ -1072,7 +1072,7 @@ func (t *boundedTransport) Recv(ctx context.Context) ([]byte, error) {
 		if t.received > t.policy.maxSession || len(message) > frameo.MaxMessage {
 			return t.reject(sdg.ErrMessageTooLarge)
 		}
-		if len(message) < 8 || binary.BigEndian.Uint32(message[:4]) != 18 {
+		if len(message) < 8 || !frameo.ValidInboundPrefix(binary.BigEndian.Uint32(message[:4])) {
 			return t.reject(errors.New("invalid frame response"))
 		}
 		if binary.BigEndian.Uint32(message[4:8]) == uint32(frameo.TypeMultiPartMessage) {
@@ -1152,12 +1152,12 @@ func (t *boundedTransport) addPart(payload []byte) ([]byte, error) {
 		}
 		copy(message[int(index)*adapterChunkSize:], chunk)
 	}
-	if len(message) < 8 || binary.BigEndian.Uint32(message[:4]) != 18 {
+	if len(message) < 8 || !frameo.ValidInboundPrefix(binary.BigEndian.Uint32(message[:4])) {
 		return nil, errors.New("invalid reassembled frame")
 	}
 	kind := int32(binary.BigEndian.Uint32(message[4:8]))
 	allowed := (t.policy.operation == "getMedia" && (kind == frameo.TypeMedia || kind == frameo.TypeMediaDataSegment)) ||
-		((t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia") && kind == frameo.TypeAllMediaMetaData)
+		((t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia" || t.policy.operation == "setMediaVisible") && kind == frameo.TypeAllMediaMetaData)
 	if !allowed {
 		return nil, sdg.ErrMessageTooLarge
 	}
@@ -1199,7 +1199,7 @@ func countMetadataItems(payload []byte) error {
 func (t *boundedTransport) validateMessage(message []byte) error {
 	kind := int32(binary.BigEndian.Uint32(message[4:8]))
 	payload := message[8:]
-	if (t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia") && kind == frameo.TypeAllMediaMetaData {
+	if (t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia" || t.policy.operation == "setMediaVisible") && kind == frameo.TypeAllMediaMetaData {
 		return countMetadataItems(payload)
 	}
 	if t.policy.operation != "getMedia" {

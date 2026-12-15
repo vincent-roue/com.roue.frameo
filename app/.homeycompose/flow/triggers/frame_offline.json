@@ -1,0 +1,27 @@
+{
+  "title": {
+    "en": "The frame becomes unreachable",
+    "fr": "Le cadre devient injoignable",
+    "nl": "De fotolijst wordt onbereikbaar",
+    "de": "Der Rahmen ist nicht mehr erreichbar"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=frameo"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "checked_at",
+      "type": "string",
+      "title": {
+        "en": "Checked at",
+        "fr": "Vérifié à",
+        "nl": "Gecontroleerd op",
+        "de": "Geprüft am"
+      }
+    }
+  ]
+}

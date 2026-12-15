@@ -37,22 +37,33 @@
     <h2 data-app-i18n="send_title">A memory to share</h2><p class="subtitle panel-intro" data-app-i18n="send_intro"></p>
     <form id="send-form" novalidate>
       <label class="field-label" for="send-target" data-app-i18n="target">Recipient</label><select id="send-target" required></select>
-      <p id="send-target-hint" class="quiet"></p>
-      <div class="file-picker"><input id="send-files" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple><label class="secondary-button file-picker-label" for="send-files" data-app-i18n="add_photos">Choose photos</label><p class="quiet" data-app-i18n="file_hint"></p></div>
+      <p id="send-target-hint" class="quiet" role="status"></p>
+      <section id="recipients" class="recipients" hidden aria-live="polite">
+        <strong data-app-i18n="recipients"></strong><ul id="recipient-list"></ul>
+      </section>
+      <div class="file-picker"><input id="send-files" type="file" accept="image/jpeg,image/png,image/heic,image/heif,.jpg,.jpeg,.png,.heic,.heif" multiple><label class="secondary-button file-picker-label" for="send-files" data-app-i18n="add_photos">Choose photos</label><p class="quiet" data-app-i18n="file_hint"></p></div>
       <ol id="send-selection" class="send-selection"></ol><p id="send-empty" class="empty-selection" data-app-i18n="empty_queue"></p>
       <div class="selection-footer"><span id="send-count" class="quiet"></span><button id="send-clear" type="button" class="text-button" data-app-i18n="clear_selection">Clear selection</button></div>
-      <label class="field-label" for="send-url" data-app-i18n="url_label"></label><div class="url-controls"><input id="send-url" type="url" inputmode="url" autocomplete="off" placeholder="https://"><button id="send-add-url" type="button" class="secondary-button" data-app-i18n="url_add"></button></div><p class="quiet" data-app-i18n="url_hint"></p>
+      <details class="url-picker"><summary data-app-i18n="url_label"></summary><div class="url-controls"><input id="send-url" type="url" inputmode="url" autocomplete="off" placeholder="https://" aria-describedby="url-hint"><button id="send-add-url" type="button" class="secondary-button" data-app-i18n="url_add"></button></div><p class="quiet" id="url-hint" data-app-i18n="url_hint"></p></details>
       <label class="field-label" for="send-caption" data-app-i18n="caption"></label><textarea id="send-caption" rows="2" maxlength="1000"></textarea>
       <label class="check-label"><input id="send-fit" type="checkbox"><span data-app-i18n="fit"></span></label><p class="quiet" data-app-i18n="fit_hint"></p>
-      <label class="check-label"><input id="send-defer" type="checkbox" aria-describedby="send-defer-hint"><span data-app-i18n="defer_send"></span></label><p id="send-defer-hint" class="quiet" data-app-i18n="defer_hint"></p>
+      <label class="check-label"><input id="send-defer" type="checkbox" checked aria-describedby="send-defer-hint"><span data-app-i18n="defer_send"></span></label><p id="send-defer-hint" class="quiet" data-app-i18n="defer_hint"></p>
       <p id="send-error" class="form-error" role="alert"></p>
       <button id="send-submit" type="submit" class="primary-button" data-app-i18n="send_start"></button>
     </form>
     <section id="send-progress" class="progress-panel" aria-live="polite" hidden><h3 id="send-progress-title"></h3><p id="send-progress-text"></p><progress id="send-meter" value="0" max="1"></progress><p id="send-keep-open" class="notice" data-app-i18n="keep_open"></p><button id="send-stop" type="button" class="secondary-button" data-app-i18n="send_stop"></button></section>
+    <button id="activity-open" type="button" class="secondary-button" hidden data-app-i18n="activity_title"></button>
     <div id="send-results" class="send-results" aria-live="polite"></div>
     <aside class="discover-panel"><h3 data-app-i18n="learn_title"></h3><p data-app-i18n="widget_hint"></p><p data-app-i18n="flows_hint"></p></aside>
   </section>
   <section id="panel-gallery" role="tabpanel" aria-labelledby="tab-gallery" hidden>
+  <details class="overview">
+    <summary data-gallery-i18n="compare"></summary>
+    <p class="quiet" data-gallery-i18n="compare_hint"></p>
+    <button class="secondary-button" id="summary-refresh" type="button" data-gallery-i18n="compare_run"></button>
+    <p id="summary-status" role="status"></p>
+    <div id="frame-summary"></div>
+  </details>
 
   <section class="frame-panel" aria-labelledby="frame-label">
     <label id="frame-label" for="frame-selector" data-gallery-i18n="frame_label">Photo frame</label>
@@ -90,7 +101,7 @@
     </div>
     <p id="read-only-note" class="notice" hidden data-gallery-i18n="read_only">You can view these photos. Deleting them also requires permission to manage photos.</p>
     <div id="photo-grid" class="photo-grid" aria-busy="false"></div>
-    <div id="empty-state" class="empty-state" hidden><span aria-hidden="true">▧</span><h3 data-gallery-i18n="empty_title">A little space for new memories</h3><p data-gallery-i18n="empty">There are no photos to display on this frame.</p></div>
+    <div id="empty-state" class="empty-state" hidden><span aria-hidden="true">▧</span><h3 id="empty-title" data-gallery-i18n="empty_title"></h3><p id="empty-text" data-gallery-i18n="empty"></p><button id="filter-reset" class="secondary-button" type="button" data-gallery-i18n="reset_filters" hidden></button></div>
     <nav id="pagination" class="pagination" hidden aria-label="Pages">
       <button id="previous-page" class="secondary-button" type="button" disabled data-gallery-i18n="previous">Previous</button>
       <span id="page-label"></span>
@@ -107,10 +118,18 @@
     <h2 data-app-i18n="group_title"></h2><p class="subtitle panel-intro" data-app-i18n="group_intro"></p>
     <div id="group-list" class="group-list"></div>
     <form id="group-form" class="group-editor" novalidate><h3 id="group-editor-title" data-app-i18n="group_new"></h3><label class="field-label" for="group-name" data-app-i18n="group_name"></label><input id="group-name" type="text" maxlength="80" autocomplete="off" required><fieldset class="group-members"><legend data-app-i18n="group_members"></legend><div id="group-members"></div></fieldset><p id="group-status" role="status"></p><p id="group-error" class="form-error" role="alert"></p><div class="editor-actions"><button id="group-save" class="primary-button" type="submit" data-app-i18n="group_save"></button><button id="group-new" class="secondary-button" type="button" data-app-i18n="group_new"></button></div></form>
-    <section id="group-remove-panel" class="notice" hidden><p data-app-i18n="group_remove_hint"></p><button id="group-remove-confirm" class="danger-button" type="button" data-app-i18n="group_confirm"></button><button id="group-remove-cancel" class="secondary-button" type="button" data-app-i18n="group_cancel"></button></section>
+    <section id="group-remove-panel" class="notice" hidden><h3 id="group-remove-title"></h3><p id="group-remove-members"></p><p data-app-i18n="group_remove_hint"></p><button id="group-remove-cancel" class="secondary-button" type="button" data-app-i18n="group_cancel"></button><button id="group-remove-confirm" class="danger-button" type="button" data-app-i18n="group_confirm"></button></section>
   </section>
   <section id="panel-activity" role="tabpanel" aria-labelledby="tab-activity" hidden>
-    <h2 data-app-i18n="activity_title"></h2><p class="subtitle panel-intro" data-app-i18n="activity_intro"></p><div class="editor-actions"><button id="activity-refresh" class="secondary-button" type="button" data-app-i18n="activity_refresh"></button><button id="activity-clear" class="text-button" type="button" data-app-i18n="activity_clear"></button></div><p class="quiet" data-app-i18n="activity_clear_hint"></p><p id="activity-error" class="form-error" role="alert"></p><div id="activity-list" class="activity-list"></div><p id="activity-empty" class="empty-selection" data-app-i18n="activity_empty"></p>
+    <h2 data-app-i18n="activity_title"></h2><p class="subtitle panel-intro" data-app-i18n="activity_intro"></p>
+    <p id="activity-capacity" class="notice" hidden></p>
+    <div class="activity-tools"><label><span data-app-i18n="activity_filter"></span><select id="activity-filter">
+      <option value="all" data-app-i18n="activity_all"></option><option value="waiting" data-app-i18n="activity_waiting"></option><option value="attention" data-app-i18n="activity_attention"></option>
+    </select></label><button id="activity-refresh" class="secondary-button" type="button" data-app-i18n="activity_refresh"></button></div>
+    <p id="activity-status" role="status"></p><p id="activity-error" class="form-error" role="alert"></p>
+    <div id="activity-list" class="activity-list"></div><p id="activity-empty" class="empty-selection" data-app-i18n="activity_empty"></p>
+    <button id="activity-clear" class="text-button" type="button" data-app-i18n="activity_clear"></button>
+    <section id="activity-clear-review" class="notice" hidden><p data-app-i18n="activity_clear_hint"></p><button id="activity-clear-cancel" class="secondary-button" type="button" data-app-i18n="group_cancel"></button><button id="activity-clear-confirm" class="danger-button" type="button" data-app-i18n="activity_confirm"></button></section>
     <section class="discover-panel" aria-labelledby="diagnostic-title">
       <h3 id="diagnostic-title" data-app-i18n="diagnostic_title"></h3>
       <p data-app-i18n="diagnostic_intro"></p>
@@ -120,6 +139,8 @@
       <p id="diagnostic-error" class="form-error" role="alert"></p>
       <div id="diagnostic-preview" hidden>
         <p id="diagnostic-summary" class="quiet"></p>
+        <p data-app-i18n="diag_anonymous" class="quiet"></p>
+        <div id="diagnostic-frames"></div>
         <label class="field-label" for="diagnostic-json" data-app-i18n="diagnostic_preview"></label>
         <textarea id="diagnostic-json" rows="14" wrap="off" readonly spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
         <div class="editor-actions">
@@ -136,6 +157,8 @@
   <div class="dialog-panel">
     <header class="dialog-header"><div><p class="eyebrow" data-gallery-i18n="on_frame">On this frame</p><h2 id="dialog-title"></h2></div><button id="dialog-close" class="close-button" type="button" aria-label="Close">×</button></header>
     <div class="dialog-image-wrap"><img id="dialog-image" alt="" hidden><p id="dialog-preview-status" role="status"></p></div>
+    <button id="retry-preview" class="secondary-button" type="button" data-gallery-i18n="retry_preview" hidden></button>
+    <div class="photo-nav"><button id="prev-photo" type="button" class="secondary-button" data-gallery-i18n="previous_photo"></button><button id="next-photo" type="button" class="secondary-button" data-gallery-i18n="next_photo"></button></div>
     <p id="dialog-caption" class="dialog-caption" hidden></p>
     <p id="dialog-details" class="quiet"></p>
     <section id="flow-photo-panel" class="notice" hidden>
@@ -147,10 +170,14 @@
         <button id="flow-photo-remove" class="secondary-button" type="button" data-gallery-i18n="flow_photo_remove" disabled hidden></button>
       </div>
     </section>
-    <p id="delete-warning" class="delete-warning" hidden data-gallery-i18n="delete_warning">This permanently deletes this photo from the selected frame. It cannot be undone.</p>
+    <section class="delete-warning" id="delete-warning" hidden>
+      <h3 id="delete-title"></h3><p data-gallery-i18n="delete_warning"></p>
+      <div class="dialog-actions"><button id="delete-back" class="secondary-button" type="button" data-gallery-i18n="keep"></button>
+      <button id="delete-confirm" class="danger-button" type="button" disabled data-gallery-i18n="delete"></button></div>
+    </section>
     <p id="dialog-read-only" class="notice" hidden data-gallery-i18n="read_only">You can view these photos. Deleting them also requires permission to manage photos.</p>
     <p id="dialog-status" class="dialog-status" role="status" aria-live="polite"></p>
-    <div class="dialog-actions"><button id="display-photo" type="button" disabled hidden data-gallery-i18n="display_photo"></button><button id="dialog-cancel" class="secondary-button" type="button" data-gallery-i18n="keep">Keep photo</button><button id="toggle-visibility" class="secondary-button" type="button" disabled hidden></button><button id="delete-photo" class="danger-button" type="button" disabled data-gallery-i18n="delete">Permanently delete</button></div>
+    <div class="dialog-actions"><button id="display-photo" class="primary-button" type="button" disabled hidden data-gallery-i18n="display_photo"></button><button id="toggle-visibility" class="secondary-button" type="button" disabled hidden></button><button id="dialog-cancel" class="secondary-button" type="button" data-gallery-i18n="close"></button><button id="delete-photo" class="text-button delete-start" type="button" disabled data-gallery-i18n="delete_start"></button></div>
   </div>
 </section>
 <script src="gallery.js" data-frameo-inline></script>

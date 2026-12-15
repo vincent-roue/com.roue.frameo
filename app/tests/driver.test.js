@@ -71,7 +71,7 @@ function fixture({ onPair, onInfo } = {}) {
       getSetting: key => settings[key],
       accessMode: () => settings.photo_access_mode,
       async setAccessMode(value) {
-        assert(['send', 'manage'].includes(value));
+        assert(['send', 'view', 'manage'].includes(value));
         settings.photo_access_mode = value; modeWrites.push(value);
       },
       async setSettings(values) { Object.assign(settings, clone(values)); settingWrites.push(clone(values)); },
@@ -153,15 +153,15 @@ test('after device creation the permission guide refreshes that same device with
   assert.deepEqual(device.settingWrites, []); assert.deepEqual(device.storeWrites, []); assert.deepEqual(device.modeWrites, []);
 });
 
-test('repair can open a manual management guide by changing only local mode intent and reading information', async () => {
+test('repair can open the manual guide without changing mode, even with a legacy manage request', async () => {
   const f = fixture(), session = f.session(), device = f.device(); f.devices.push(device);
   await f.driver.onRepair(session, device);
   const originalPeer = device.getData().id;
   const state = await session.emit('get_access_state', { mode: 'manage' });
   assert.equal(state.peer, originalPeer); assert.equal(device.getData().id, originalPeer);
-  assert.equal(state.senderName, 'Homey salon'); assert.equal(state.mode, 'manage');
+  assert.equal(state.senderName, 'Homey salon'); assert.equal(state.mode, 'send');
   assert.equal(state.mayView, false); assert.equal(state.mayManage, false);
-  assert.deepEqual(device.modeWrites, ['manage']);
+  assert.deepEqual(device.modeWrites, []);
   assert.deepEqual(device.storeWrites, []); assert.deepEqual(device.settingWrites, []);
   assert.deepEqual(f.calls, [{ operation: 'info', peer: PEER }]);
   const count = f.calls.length;
@@ -221,4 +221,88 @@ test('a failed read exposes only a translated error and releases the session loc
   const result = await session.emit('check_permissions', { peer: PEER });
   assert.equal(result.mayView, true); assert.equal(result.mayManage, true);
   assert(!JSON.stringify(result).includes(FIXTURE_SECRET));
+});
+
+test('view is a distinct local mode for pairing and repair, with no automatic upgrade to manage', async () => {
+  const f = fixture({ onInfo: async () => ({ peer: PEER, mayView: true, mayManage: true }) });
+  const pair = f.session(); await f.driver.onPair(pair);
+  const candidate = await pair.emit('pair_frame', { code: '1234567890', mode: 'view' });
+  assert.equal(candidate.settings.photo_access_mode, 'view');
+  assert.equal(f.calls[1].mode, 'view');
+  const repair = f.session(), device = f.device(); f.devices.push(device);
+  await f.driver.onRepair(repair, device);
+  await assert.rejects(repair.emit('enable_view', {}), { message: 'errors.wrong_frame' });
+  await assert.rejects(repair.emit('enable_view', { peer: OTHER_PEER }), { message: 'errors.wrong_frame' });
+  assert.equal(device.accessMode(), 'send');
+  assert.equal((await repair.emit('enable_view', { peer: PEER })).mode, 'view');
+  for (const event of ['get_access_state', 'check_permissions']) {
+    const state = await repair.emit(event, { mode: 'manage', peer: PEER });
+    assert.equal(state.mode, 'view');
+  }
+  assert.deepEqual(device.modeWrites, ['view']);
+  assert.equal((await repair.emit('pair_frame', { code: '1234567890', mode: 'view' })).mode, 'view');
+  assert.deepEqual(device.modeWrites, ['view', 'view']);
+});
+
+function partialPairing(peer = PEER) {
+  return Object.assign(Error('private native trace ' + FIXTURE_SECRET), {
+    code: 'PAIR_CONFIRMATION_FAILED', details: { paired: true, confirmed: false, peer, private_key: FIXTURE_SECRET } });
+}
+
+test('partial pairing resumes only by confirming the stored peer, without a second code or leaked identity', async () => {
+  let attempts = 0;
+  const f = fixture({ onPair: () => { throw partialPairing(); }, onInfo: () => {
+    attempts++;
+    if (attempts === 1) throw Object.assign(Error(FIXTURE_SECRET), { code: 'TIMEOUT' });
+    if (attempts === 2) return { peer: OTHER_PEER, protocolConfirmed: true };
+    if (attempts === 3) return { peer: PEER, protocolConfirmed: false };
+    return { peer: PEER, name: ' Salon ', protocolConfirmed: true, private_key: FIXTURE_SECRET };
+  } });
+  const session = f.session(); await f.driver.onPair(session);
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.pair_failed' });
+  const response = await session.emit('pair_frame', { code: '1234567890', senderName: 'Maison', mode: 'view' });
+  assert.deepEqual(response, { pendingConfirmation: true });
+  await assert.rejects(session.emit('resume_pairing', { peer: OTHER_PEER }), { message: 'errors.pair_failed' });
+  await assert.rejects(session.emit('pair_frame', { code: '1234567890' }), { message: 'errors.busy' });
+  await assert.rejects(session.emit('get_access_state', {}), { message: 'errors.busy' });
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.timeout' });
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.wrong_frame' });
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.pair_failed' });
+  const candidate = await session.emit('resume_pairing', {});
+  assert.deepEqual(candidate, { name: 'Salon', data: { id: PEER }, store: { peer: PEER, access_mode_initialized: true },
+    settings: { sender_name: 'Maison', photo_access_mode: 'view' } });
+  assert.equal(f.calls.filter(call => call.operation === 'pair').length, 1);
+  assert.deepEqual(f.calls.filter(call => call.operation === 'info'), Array(4).fill({ operation: 'info', peer: PEER, options: { name: 'Maison' } }));
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.pair_failed' });
+});
+
+test('repair never accepts another peer or changes settings until the exact partial pairing is confirmed', async () => {
+  for (const peer of [PEER, OTHER_PEER]) {
+    const f = fixture({ onPair: () => { throw partialPairing(peer); }, onInfo: () => ({ peer, protocolConfirmed: true, mayView: true }) });
+    const session = f.session(), device = f.device(); f.devices.push(device);
+    await f.driver.onRepair(session, device);
+    const pending = session.emit('pair_frame', { code: '1234567890', mode: 'view' });
+    if (peer === PEER) assert.deepEqual(await pending, { pendingConfirmation: true });
+    else await assert.rejects(pending, { message: 'errors.wrong_frame' });
+    assert.deepEqual(device.settingWrites, []); assert.deepEqual(device.storeWrites, []); assert.deepEqual(device.modeWrites, []);
+    if (peer === PEER) {
+      const repaired = await session.emit('resume_pairing', {});
+      assert.equal(repaired.repaired, true);
+      assert.equal(repaired.mayView, true);
+      assert.deepEqual(device.modeWrites, ['view']);
+      assert.equal(f.calls.filter(call => call.operation === 'info').length, 1);
+    } else await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.pair_failed' });
+  }
+});
+
+test('pairing proof cannot survive disconnection, switch sessions or bypass a duplicate check', async () => {
+  const f = fixture({ onPair: () => { throw partialPairing(); } });
+  const session = f.session(), second = f.session(); await f.driver.onPair(session); await f.driver.onPair(second);
+  await session.emit('pair_frame', { code: '1234567890' });
+  await assert.rejects(second.emit('resume_pairing', {}), { message: 'errors.pair_failed' });
+  f.devices.push(f.device());
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.already_added' });
+  await session.emit('disconnect');
+  await assert.rejects(session.emit('resume_pairing', {}), { message: 'errors.busy' });
+  assert.equal(f.calls.filter(call => call.operation === 'info').length, 0);
 });

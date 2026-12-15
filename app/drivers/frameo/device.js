@@ -12,7 +12,7 @@ const DETAIL_CAPABILITIES = Object.freeze([
   'frameo_frame_placement', 'frameo_screen_resolution', 'frameo_connection_route', 'frameo_granted_permissions',
   'frameo_last_checked', 'frameo_name', 'frameo_placement',
   'frameo_resolution', 'frameo_connection', 'frameo_permissions',
-  'frameo_photo_count', 'frameo_video_count', 'frameo_media_checked',
+  'frameo_photo_count', 'frameo_video_count', 'frameo_media_checked', 'measure_frameo_pending', 'frameo_retry',
 ]);
 
 // Keep established Flow capability IDs intact. A separate, ordered presentation
@@ -30,7 +30,7 @@ const ERROR_KEYS = Object.freeze({
   UNSUPPORTED_RUNTIME: 'errors.unsupported_runtime',
   FRAME_UNAVAILABLE: 'errors.frame_unavailable',
   CONNECTION_FAILED: 'errors.frame_unavailable',
-  CONNECTION_REFUSED: 'errors.frame_unavailable',
+  CONNECTION_REFUSED: 'errors.frame_refused',
   AUTHENTICATION_FAILED: 'errors.frame_unavailable',
   TIMEOUT: 'errors.timeout',
   ETIMEDOUT: 'errors.timeout',
@@ -107,22 +107,25 @@ class FrameoDevice extends Homey.Device {
     for (const id of DETAIL_CAPABILITIES) {
       if (!this.hasCapability(id)) await this.addCapability(id);
     }
+    this.registerCapabilityListener?.('frameo_retry', () => this.retryPending().then(() => true));
+    await this.updatePendingCount();
     await this.updateCapability('frameo_last_sent', this.lastSent ? this.displayTime(this.lastSent) : this.homey.__('device.never_sent'));
     await this.displayInfo();
     // The initial connection check is metadata-only. The scheduler below never
     // asks for an image, even when the gallery is enabled.
     try { await this.refreshInfo(); } catch { /* The translated failure is already reflected in the device. */ }
     if (this.getStoreValue('access_mode_initialized') !== true) {
-      const mode = this.lastInfo?.mayView === true ? 'manage' : this.accessMode();
+      const mode = this.accessMode();
       await this.setAccessMode(mode);
     }
     this.preview = new DevicePreview(this, { cache: this.homey.app.previewCache });
     const defaults = {};
+    if (!this.validRetryInterval(this.getSetting('retry_minutes'))) defaults.retry_minutes = 120;
     if (typeof this.getSetting('auto_refresh_enabled') !== 'boolean') defaults.auto_refresh_enabled = true;
     const interval = this.getSetting('auto_refresh_interval');
     if (!Number.isInteger(interval) || interval < 1 || interval > 1440) defaults.auto_refresh_interval = 30;
     if (Object.keys(defaults).length) await this.setSettings(defaults);
-    if (this.accessMode() !== 'manage') await this.homey.app.mediaMonitor?.invalidate(this);
+    if (!['view', 'manage'].includes(this.accessMode())) await this.homey.app.mediaMonitor?.invalidate(this);
     this.lastInventory = await this.homey.app.mediaMonitor?.restore(this) || null;
     await this.displayInventory();
     if (this.homey.app.runtimeStatus?.error === 'UNSUPPORTED_RUNTIME') return;
@@ -133,9 +136,35 @@ class FrameoDevice extends Homey.Device {
     });
     this.configureAutoRefresh();
     const needsSummary = !this.lastInventory || this.lastInventory.counts.visibilityUnknown === null;
-    if (needsSummary && this.homey.app.mediaMonitor && this.accessMode() === 'manage' && this.lastInfo?.mayView === true) {
+    if (needsSummary && this.homey.app.mediaMonitor && ['view', 'manage'].includes(this.accessMode()) && this.lastInfo?.mayView === true) {
       this.refreshScheduler.requestInitial();
     }
+  }
+
+  validRetryInterval(value) { return Number.isInteger(value) && value >= 1 && value <= 1440; }
+  pendingCount() { return this.homey.app.transfers?.pendingCount?.(this.getData().id) || 0; }
+  async retryPending() {
+    await this.homey.app.waitUntilReady();
+    return this.homey.app.transfers.forceRetry(this.getData().id);
+  }
+  updatePendingCount() {
+    this.pendingPublication = (this.pendingPublication || Promise.resolve()).catch(() => {}).then(async () => {
+      if (this.stopped || this.homey.app.stopping) return;
+      const count = this.pendingCount(), previous = this.publishedWaiting;
+      await this.updateCapability('measure_frameo_pending', count);
+      if (this.stopped || this.homey.app.stopping) return;
+      this.publishedWaiting = count;
+      // Preserve button access when the frame is asleep. The status field still describes the last failure.
+      if (count && this.unavailableReason) await this.setAvailable().catch(() => {});
+      else if (!count && previous && this.unavailableReason) await this.setUnavailable(this.unavailableReason).catch(() => {});
+      if (previous !== undefined && count !== previous) {
+        void Promise.resolve().then(() => this.homey.app.pendingChanged?.trigger(this, {count})).catch(() => this.error('Pending Flow failed.'));
+      }
+    });
+    return this.pendingPublication;
+  }
+  invalidateWidgets() {
+    this.homey.app.gallery?.notify?.(this.getData().id, undefined, 'invalidate');
   }
 
   async retireLegacyCapabilities() {
@@ -173,7 +202,7 @@ class FrameoDevice extends Homey.Device {
     // current state only when its publication starts.
     const publication = (this.inventoryPublication || Promise.resolve()).catch(() => {}).then(async () => {
       if (this.stopped || this.homey.app.stopping) return;
-      const allowed = this.accessMode() === 'manage' && this.lastInfo?.mayView === true;
+      const allowed = ['view', 'manage'].includes(this.accessMode()) && this.lastInfo?.mayView === true;
       const value = allowed ? this.lastInventory : null;
       await this.updateCapability('frameo_photo_count', value?.counts.photos ?? null);
       if (this.stopped || this.homey.app.stopping) return;
@@ -240,7 +269,7 @@ class FrameoDevice extends Homey.Device {
       const recentInfo = this.lastInfoReadAt !== null && Date.now() - this.lastInfoReadAt < 30000;
       if (!inventoryOnly || !recentInfo) await this.refreshInfo({ signal });
       if (this.stopped || this.homey.app.stopping || signal?.aborted) throw Object.assign(new Error(this.homey.__('errors.aborted')), { code: 'ABORTED' });
-      if (this.accessMode() !== 'manage' || this.lastInfo?.mayView !== true) {
+      if (!['view', 'manage'].includes(this.accessMode()) || this.lastInfo?.mayView !== true) {
         if (this.homey.app.mediaMonitor) await this.resetInventory();
         await this.displayInventory();
         return { info: this.lastInfo, inventory: null };
@@ -264,7 +293,7 @@ class FrameoDevice extends Homey.Device {
         // again in the microtask so shutdown/revocation fences queued events.
         void Promise.resolve().then(() => {
           if (generation !== this.inventoryGeneration || this.stopped || this.homey.app.stopping || signal?.aborted
-            || this.accessMode() !== 'manage' || this.lastInfo?.mayView !== true) return;
+            || !['view', 'manage'].includes(this.accessMode()) || this.lastInfo?.mayView !== true) return;
           return this.homey.app.mediaDetected?.trigger(this, { media_id: media.mediaId, type: media.type,
             received_at: media.receiveDate || '', detected_at: inventory.checkedAt,
             new_count: inventory.addedCount, events_truncated: inventory.eventsSuppressed });
@@ -284,19 +313,20 @@ class FrameoDevice extends Homey.Device {
 
   accessMode() {
     const mode = this.photoAccessMode || this.getSetting('photo_access_mode');
-    return ['send', 'manage'].includes(mode) ? mode : (this.lastInfo?.mayView === true ? 'manage' : 'send');
+    return ['send', 'view', 'manage'].includes(mode) ? mode : 'send';
   }
 
   async setAccessMode(mode) {
-    if (!['send', 'manage'].includes(mode)) throw new Error(this.homey.__('errors.access_mode_invalid'));
+    if (!['send', 'view', 'manage'].includes(mode)) throw new Error(this.homey.__('errors.access_mode_invalid'));
     this.homey.app.engine?.invalidateMediaIndex?.(this.getData().id);
     await this.setSettings({ photo_access_mode: mode });
     this.photoAccessMode = mode;
+    if (mode === 'send') this.invalidateWidgets();
     await this.resetInventory();
     await this.setStoreValue('access_mode_initialized', true);
     this.homey.app.gallery?.snapshots.delete(this.getData().id);
     if (this.preview) await this.preview.invalidate();
-    if (mode === 'manage' && this.lastInfo?.mayView === true) this.refreshScheduler?.requestInitial();
+    if (mode !== 'send' && this.lastInfo?.mayView === true) this.refreshScheduler?.requestInitial();
   }
 
   peer() {
@@ -340,16 +370,17 @@ class FrameoDevice extends Homey.Device {
     const previousView = this.lastInfo?.mayView;
     this.lastInfo = normalizeFrameInfo(info, this.getName());
     this.lastInfoReadAt = Date.now();
+    if (previousView && !this.lastInfo.mayView) { this.invalidateWidgets(); this.homey.app.gallery?.snapshots?.delete(this.getData().id); }
     if (this.lastInfo.mayView !== true) this.homey.app.engine?.invalidateMediaIndex?.(this.getData().id);
     this.lastChecked = new Date().toISOString();
     await this.setStoreValue('frame_metadata', { info: this.lastInfo, checkedAt: this.lastChecked })
       .catch(() => { this.error('Frameo metadata could not be saved'); });
     await this.displayInfo();
     if (this.preview) {
-      if (this.accessMode() !== 'manage' || this.lastInfo.mayView !== true) await this.preview.invalidate();
+      if (!['view', 'manage'].includes(this.accessMode()) || this.lastInfo.mayView !== true) await this.preview.invalidate();
     }
     if (this.lastInfo.mayView !== true && this.homey.app.mediaMonitor) await this.resetInventory();
-    if (previousView !== true && this.lastInfo.mayView === true && !this.lastInventory && this.accessMode() === 'manage') {
+    if (previousView !== true && this.lastInfo.mayView === true && !this.lastInventory && ['view', 'manage'].includes(this.accessMode())) {
       this.refreshScheduler?.requestInitial();
     }
   }
@@ -487,7 +518,7 @@ class FrameoDevice extends Homey.Device {
         }
         const result = await task();
         if (!this.stopped) {
-          this.lastError = null;
+          this.lastError = null; this.errorCode = null; this.unavailableReason = null;
           await this.setAvailable().catch(() => {});
           const doneKey = kind === 'permission' ? 'device.permission_granted' : (kind === 'send' ? 'device.received' : 'device.reachable');
           await this.updateCapability('frameo_status', this.homey.__(doneKey));
@@ -499,14 +530,21 @@ class FrameoDevice extends Homey.Device {
         const message = this.homey.__(ERROR_KEYS[error?.code] || fallbackKey);
         if (!this.stopped) {
           if (kind === 'refresh' && this.reachabilityKnown && REACHABILITY_ERRORS.has(error?.code) && error.details?.started !== false) {
+            if (this.reachabilityFailures === 1) {
+              void Promise.resolve().then(() => this.homey.app.frameOffline?.trigger(this, { checked_at: new Date().toISOString() }))
+                .catch(() => this.error('Offline Flow failed.'));
+            }
             this.reachabilityFailures = Math.min(2, this.reachabilityFailures + 1);
           }
-          this.lastError = message;
+          this.lastError = message; this.errorCode = ERROR_KEYS[error?.code] ? error.code : 'FRAMEO_OPERATION_FAILED';
           await this.updateCapability('frameo_status', message).catch(() => {});
           // Invalid input does not prove that the frame itself is unavailable.
           const inputErrors = ['URL_INVALID', 'INVALID_URL', 'IMAGE_TOO_LARGE', 'FILE_TOO_LARGE', 'IMAGE_INVALID', 'INVALID_IMAGE', 'IMAGE_FORMAT_UNSUPPORTED', 'DOWNLOAD_FAILED', 'ABORTED', 'QUEUE_FULL', 'INVALID_ACCESS', 'PERMISSION_DENIED', 'PERMISSION_TIMEOUT', 'PERMISSION_NOT_GRANTED', 'SEND_UNVERIFIED'];
           const permissionTimedOut = kind === 'permission' && ['TIMEOUT', 'ETIMEDOUT'].includes(error?.code);
-          if (!inputErrors.includes(error?.code) && !permissionTimedOut) await this.setUnavailable(message).catch(() => {});
+          if (!inputErrors.includes(error?.code) && !permissionTimedOut) {
+            this.unavailableReason = message;
+            if (!this.pendingCount()) await this.setUnavailable(message).catch(() => {});
+          }
         }
         const safeError = new Error(message);
         safeError.code = (ERROR_KEYS[error?.code] || error?.code === 'SEND_UNCONFIRMED') ? error.code : 'FRAMEO_OPERATION_FAILED';
@@ -533,8 +571,13 @@ class FrameoDevice extends Homey.Device {
         })
           .catch(() => this.error('Frameo reachability Flow could not be triggered.'));
       }
-      this.homey.app.transfers?.frameReachable?.(this.getData().id);
+      if (recovered) this.homey.app.transfers?.frameReachable?.(this.getData().id);
     });
+  }
+
+  diagnosticStatus() {
+    return { available: !this.unavailableReason && !this.stopped, errorCode: this.errorCode || null,
+      pendingCount: this.pendingCount(), retryMinutes: this.getSetting('retry_minutes') || 120 };
   }
 
   publicStatus() {
@@ -542,6 +585,7 @@ class FrameoDevice extends Homey.Device {
       id: this.getData().id,
       name: this.getName(),
       busy: Boolean(this.operation),
+      ...this.diagnosticStatus(),
       permissionRequest: this.permissionRequest ? { ...this.permissionRequest } : null,
       info: this.lastInfo ? { ...this.lastInfo } : null,
       lastChecked: this.lastChecked,
@@ -560,7 +604,7 @@ class FrameoDevice extends Homey.Device {
     if (typeof name !== 'string' || !name.trim() || Array.from(name.trim()).length > 80 || /[\u0000-\u001f\u007f]/.test(name)) {
       throw new Error(this.homey.__('errors.sender_invalid'));
     }
-    if (newSettings.photo_access_mode !== undefined && !['send', 'manage'].includes(newSettings.photo_access_mode)) {
+    if (newSettings.photo_access_mode !== undefined && !['send', 'view', 'manage'].includes(newSettings.photo_access_mode)) {
       throw new Error(this.homey.__('errors.access_mode_invalid'));
     }
     if ((newSettings.auto_refresh_enabled !== undefined && typeof newSettings.auto_refresh_enabled !== 'boolean') ||
@@ -568,20 +612,28 @@ class FrameoDevice extends Homey.Device {
         || newSettings.auto_refresh_interval < 1 || newSettings.auto_refresh_interval > 1440))) {
       throw new Error(this.homey.__('errors.auto_refresh_invalid'));
     }
+    if (newSettings.retry_minutes !== undefined && !this.validRetryInterval(newSettings.retry_minutes)) throw new Error(this.homey.__('errors.retry_invalid'));
     const scopeChanged = name !== (oldSettings?.sender_name ?? this.getSetting('sender_name')) ||
       (newSettings.photo_access_mode !== undefined && newSettings.photo_access_mode !== (oldSettings?.photo_access_mode ?? this.accessMode()));
     if (newSettings.photo_access_mode !== undefined) this.photoAccessMode = newSettings.photo_access_mode;
     if (scopeChanged) {
+      this.invalidateWidgets();
       this.homey.app.gallery?.snapshots.delete(this.getData().id);
       this.homey.app.engine?.invalidateMediaIndex?.(this.getData().id);
       await this.resetInventory();
       if (this.preview) await this.preview.invalidate();
     }
+    if (newSettings.retry_minutes !== undefined && newSettings.retry_minutes !== oldSettings?.retry_minutes) {
+      this.homey.app.transfers?.retryIntervalChanged?.(this.getData().id, newSettings.retry_minutes);
+    }
     this.configureAutoRefresh(newSettings);
-    if (scopeChanged && !this.lastInventory && this.accessMode() === 'manage' && this.lastInfo?.mayView === true) this.refreshScheduler?.requestInitial();
+    if (scopeChanged && !this.lastInventory && ['view', 'manage'].includes(this.accessMode()) && this.lastInfo?.mayView === true) this.refreshScheduler?.requestInitial();
   }
 
   async onDeleted() {
+    this.stopped = true;
+    try { await this.homey.app.transfers?.cancelFrame?.(this.getData().id); } catch { this.error('Queue cleanup failed.'); }
+    this.invalidateWidgets();
     this.refreshScheduler?.close(); this.inventoryGeneration++;
     try { await this.homey.app.mediaMonitor?.invalidate(this, { forget: true }); }
     catch { this.error('Frameo media reference could not be cleared.'); }

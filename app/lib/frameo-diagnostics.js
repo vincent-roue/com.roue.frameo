@@ -17,8 +17,10 @@ const SAFE_CODES = new Set([
   'UPLOAD_FAILED',
   'TRANSFER_BATCH_EXPIRED',
   'TRANSFER_NOT_FOUND',
+  'REFRESH_FAILED',
+  'ETIMEDOUT',
 ]);
-const STATES = new Set(['queued', 'running', 'succeeded', 'failed', 'uncertain', 'partial']);
+const STATES = new Set(['queued', 'running', 'waiting', 'succeeded', 'failed', 'uncertain', 'partial']);
 const OS = new Set(['linux', 'darwin', 'win32']);
 const ARCH = new Set(['arm64', 'amd64', 'x64', 'arm', 'ia32']);
 const ENGINE = new Set(['unframeo', 'unframeo-go', 'homey-frameo', 'frameo-go']);
@@ -139,6 +141,7 @@ function getReport(app, options = {}) {
   const historyStatus = {
     queued: 0,
     running: 0,
+    waiting: 0,
     succeeded: 0,
     failed: 0,
     uncertain: 0,
@@ -146,7 +149,7 @@ function getReport(app, options = {}) {
   };
   for (const job of safeArray(jobs, MAX_RECORDS)) {
     const status = read(job, 'status');
-    const state = status === 'waiting' ? 'queued' : status;
+    const state = status;
     if (STATES.has(state)) historyStatus[state]++;
     for (const result of safeArray(read(job, 'results'), 64)) {
       if (!['failed', 'uncertain'].includes(read(result, 'status'))) continue;
@@ -174,10 +177,28 @@ function getReport(app, options = {}) {
     const info = read(device, 'lastInfo');
     const modeValue = snapshot(device, 'accessMode');
     const routeValue = read(info, 'route');
+    // publicStatus() contains identifiers and media references. Only use the
+    // restricted per-device snapshot and already cached health telemetry here.
+    const health = snapshot(device, 'diagnosticStatus');
+    const refresh = snapshot(read(device, 'refreshScheduler'), 'stats');
+    const next = integer(read(refresh,'nextRunAt'), 4102444799999);
+    const scheduled = read(refresh,'enabled') === true && read(refresh,'scheduled') === true &&
+      read(refresh,'running') !== true && read(refresh,'closed') !== true;
+    const minutes = integer(read(health,'retryMinutes'),1440);
+    const currentError = read(health,'errorCode');
     frameRows.push({
-      connection: ['local', 'relay'].includes(routeValue) ? routeValue : 'unknown',
-      mode: ['send', 'manage'].includes(modeValue) ? modeValue : 'unknown',
-      available: bool(snapshot(device, 'getAvailable')),
+      lastSuccessfulRoute: ['local', 'relay'].includes(routeValue) ? routeValue : 'unknown',
+      lastSuccessfulCheckAt: minute(read(device,'lastChecked')),
+      mode: ['send', 'view', 'manage'].includes(modeValue) ? modeValue : 'unknown',
+      available: bool(read(health,'available')) ?? bool(snapshot(device, 'getAvailable')),
+      currentErrorCode: currentError == null ? null : code(currentError),
+      pendingCount: integer(read(health,'pendingCount'), 4),
+      retryMinutes: minutes || null,
+      automaticRefresh: {
+        enabled: bool(read(refresh,'enabled')),
+        running: bool(read(refresh,'running')),
+        nextCheckAt: scheduled && next ? minute(new Date(next).toISOString()) : null,
+      },
       grants: {
         view: bool(read(info, 'mayView')),
         manage: bool(read(info, 'mayManage')),
@@ -201,7 +222,7 @@ function getReport(app, options = {}) {
   const architecture = read(runtime, 'architecture') || process.arch;
   const osPlatform = read(runtime, 'platform') || process.platform;
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt,
     versions: {
       app: version(read(manifest, 'version')),

@@ -1,0 +1,27 @@
+{
+  "title": {
+    "en": "The number of pending photos changes",
+    "fr": "Le nombre de photos en attente change",
+    "nl": "Het aantal wachtende foto’s verandert",
+    "de": "Die Anzahl wartender Fotos ändert sich"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=frameo"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "count",
+      "type": "number",
+      "title": {
+        "en": "Pending photos",
+        "fr": "Photos en attente",
+        "nl": "Wachtende foto’s",
+        "de": "Wartende Fotos"
+      }
+    }
+  ]
+}

@@ -71,7 +71,7 @@ test('sending-only mode never lists photos until explicitly enabled; permission 
   let enabled = false;
   const view = setup(({ route, body }) => {
     if (route === '/gallery/frames') return { frames: [frame({ mode: 'send', mayView: false, mayManage: false })] };
-    if (route === '/gallery/mode') { assert.deepEqual(body, { id: 'frame-a', mode: 'manage' }); enabled = true; return { mode: 'manage', frame: frame({ mayView: false, mayManage: false }) }; }
+    if (route === '/gallery/mode') { assert.deepEqual(body, { id: 'frame-a', mode: 'view' }); enabled = true; return { mode: 'view', frame: frame({ mode:'view',mayView: false, mayManage: false }) }; }
     if (route === '/gallery/check-access') return frame();
     if (route === '/gallery/list') return page();
     if (route === '/gallery/preview') return preview;
@@ -161,6 +161,11 @@ test('small encoded previews cannot bypass the aggregate decoded-pixel budget', 
   });
   await view.ui.init(); for (let index = 0; index < 5; index++) await tick();
   assert.deepEqual(view.ui.cacheStats(), { bytes: 2, pixels: 8000000, entries: 2 });
+  assert.equal(view.tiles()[0].children[0].children[0].className,'photo-placeholder');
+  await view.open(0); await tick();
+  assert.equal(view.calls.filter(c=>c.route==='/gallery/preview' && c.body.mediaId==='1').length,2);
+  assert.equal(view.ui.cacheStats().pixels,8000000);
+  view.ui.destroy();
 });
 
 test('filters travel with the cursor and changing them restarts the first page', async () => {
@@ -236,7 +241,10 @@ test('deletion requires a decoded preview and explicit confirmation; uncertain o
   await view.elements['delete-photo'].dispatch('click', { force: true });
   assert.equal(view.calls.some(call => call.route === '/gallery/delete'), false);
   view.decodeDialog();
-  const deleting = view.elements['delete-photo'].dispatch('click'); await tick();
+  await view.elements['delete-photo'].dispatch('click');
+  assert.equal(view.calls.some(call => call.route === '/gallery/delete'), false);
+  assert.match(view.elements['delete-title'].textContent,/Cadre salon/);
+  const deleting = view.elements['delete-confirm'].dispatch('click'); await tick();
   await view.elements['delete-photo'].dispatch('click', { force: true });
   assert.equal(view.elements['dialog-close'].disabled, true);
   const mutation = view.calls.filter(call => call.route === '/gallery/delete');
@@ -267,6 +275,7 @@ test('confirmed deletion refreshes the first page; modal close and Escape do not
   assert.equal(view.document.activeElement, view.tiles()[0]);
   assert.equal(view.calls.some(call => call.route === '/gallery/delete'), false);
   await view.open(); view.decodeDialog(); await view.elements['delete-photo'].dispatch('click');
+  await view.elements['delete-confirm'].dispatch('click');
   assert.equal(view.elements['photo-dialog'].hidden, true);
   assert.equal(view.elements['empty-state'].hidden, false);
   assert.equal(view.calls.filter(call => call.route === '/gallery/list').length, 2);
@@ -420,5 +429,113 @@ test('the selected preview can be displayed and named for a Flow without sharing
   await view.elements['flow-photo-remove'].dispatch('click');
   assert.equal(view.elements['flow-photo-remove'].hidden, true);
   assert.equal(view.elements['dialog-status'].textContent, translations.fr.flow_photo_removed);
+  view.ui.destroy();
+});
+
+test('local read-only mode prevents all mutations even if the frame grants management',async()=>{
+  const view=setup(({route})=>{
+    if(route==='/gallery/frames')return {frames:[frame({mode:'view'})]};
+    if(route==='/gallery/list')return page();
+    if(route==='/gallery/preview')return preview;
+    assert.fail(route);
+  });
+  await view.ui.init();await tick();await view.open();view.decodeDialog();
+  for(const id of ['delete-photo','delete-confirm','toggle-visibility','display-photo','flow-photo-save']){
+    assert.equal(view.elements[id].disabled,true);
+    await view.elements[id].dispatch('click',{force:true});
+  }
+  assert.equal(view.calls.length,3);
+  assert.equal(view.elements['access-badge'].textContent,translations.fr.local_view);
+  view.ui.destroy();
+});
+
+test('comparison only uses frame metadata and never exposes inventory for a send-only frame',async()=>{
+  const stats={total:10,photos:9,videos:1,visible:7,hidden:3,at:'2026-11-03T10:00:00.000Z'};
+  const view=setup(({route})=>{
+    if(route==='/gallery/frames')return {frames:[frame({mode:'send',inventory:stats,available:false,pendingCount:2,retryMinutes:120}),frame({id:'b',inventory:stats}),frame({id:'c',inventory:{...stats,visible:null,hidden:null}})]};
+    assert.fail(route);
+  });
+  await view.ui.init();await view.elements['summary-refresh'].dispatch('click');
+  const text=view.elements['frame-summary'].children.map(card=>card.children.map(c=>c.textContent).join(' '));
+  assert.doesNotMatch(text[0],/10 médias/);
+  assert.match(text[0],/2 en attente/);
+  assert.match(text[1],/10 médias.*7 visibles.*3 masqués/);
+  assert.match(text[2],/10 médias.*— visibles.*— masqués/);
+  assert.ok(view.calls.every(c=>c.route==='/gallery/frames'));
+  view.ui.destroy();
+});
+
+test('tile labels differ by position, unknown receipt date stays unknown, arrows and review cancellation cannot delete',async()=>{
+  const view=setup(({route})=>{
+    if(route==='/gallery/frames')return {frames:[frame()]};
+    if(route==='/gallery/list')return page([photo('1'),{...photo('2'),receiveDate:null}]);
+    if(route==='/gallery/preview')return preview;
+    assert.fail(route);
+  });
+  await view.ui.init();await tick();await view.open();view.decodeDialog();
+  assert.notEqual(view.tiles()[0].attributes.get('aria-label'),view.tiles()[1].attributes.get('aria-label'));
+  await view.elements['next-photo'].dispatch('click');view.decodeDialog();
+  assert.match(view.elements['dialog-details'].textContent,/Prise le .*oct.*2026.*Réception inconnue/);
+  await view.elements['delete-photo'].dispatch('click');
+  await view.document.dispatch('keydown',{key:'Escape'});
+  assert.equal(view.elements['delete-warning'].hidden,true);
+  assert.equal(view.elements['photo-dialog'].hidden,false);
+  await view.elements['delete-confirm'].dispatch('click',{force:true});
+  assert.ok(!view.calls.some(c=>c.route==='/gallery/delete'));
+  view.ui.destroy();
+});
+
+test('an expired gallery blocks mutation and is distinct from an unknown delete result',async()=>{
+  const view=setup(({route})=>{
+    if(route==='/gallery/frames')return {frames:[frame()]};
+    if(route==='/gallery/list')return page();
+    if(route==='/gallery/preview')return preview;
+    if(route==='/gallery/delete')throw Object.assign(Error('stale'),{code:'GALLERY_STALE'});
+    assert.fail(route);
+  });
+  await view.ui.init();await tick();await view.open();view.decodeDialog();
+  await view.elements['delete-photo'].dispatch('click');
+  await view.elements['delete-confirm'].dispatch('click');
+  assert.equal(view.elements['dialog-status'].textContent,translations.fr.stale);
+  assert.equal(view.elements['delete-photo'].disabled,true);
+  view.ui.destroy();
+});
+
+test('filtered empty gallery offers to clear filters without changing the selected frame',async()=>{
+  const view=setup(({route,body})=>{
+    if(route==='/gallery/frames')return {frames:[frame()]};
+    if(route==='/gallery/list')return page(body.type==='video'?[]:[photo()]);
+    if(route==='/gallery/preview')return preview;
+    assert.fail(route);
+  });
+  await view.ui.init();
+  view.elements['filter-type'].value='video';
+  await view.elements['filter-type'].dispatch('change');
+  assert.equal(view.elements['empty-title'].textContent,translations.fr.empty_filter);
+  await view.elements['filter-reset'].dispatch('click');
+  assert.equal(view.tiles().length,1);
+  view.ui.destroy();
+});
+
+test('a confirmed visibility change keeps the page and obtains a fresh cursor for returning',async()=>{
+  const view=setup(({route,body})=>{
+    if(route==='/gallery/frames')return {frames:[frame()]};
+    if(route==='/gallery/list') {
+      if (body.cursor==='next')return page([photo('25')],{total:25,pageIndex:1});
+      if (body.requestPage===1)return page([{...photo('25'),visible:false}],{total:25,pageIndex:1,previousCursor:'fresh'});
+      return page([photo('1')],{total:25,pageIndex:0,nextCursor:'next'});
+    }
+    if(route==='/gallery/preview')return preview;
+    if(route==='/gallery/visibility')return {mediaId:body.mediaId,visible:body.visible,acknowledged:true,verified:true};
+    assert.fail(route);
+  });
+  await view.ui.init();await tick();
+  await view.elements['next-page'].dispatch('click');await tick();
+  await view.open();view.decodeDialog();
+  await view.elements['toggle-visibility'].dispatch('click');await tick();
+  assert.equal(view.elements['page-label'].textContent,'Page 2');
+  assert.equal(view.document.activeElement,view.tiles()[0]);
+  await view.elements['previous-page'].dispatch('click');await tick();
+  assert.equal(view.calls.filter(c=>c.route==='/gallery/list').at(-1).body.cursor,'fresh');
   view.ui.destroy();
 });

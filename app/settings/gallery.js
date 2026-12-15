@@ -11,6 +11,30 @@
   const CACHE_PIXEL_LIMIT = 8000000;
   const translations = {
   "en": {
+      "compare_types": "__photos__ photos · __videos__ videos",
+      "frame_status": "Last known state",
+      "frame_online": "Available",
+      "frame_offline": "Unavailable",
+      "frame_waiting": "__count__ waiting · Retry every __minutes__ min",
+      "confirm_title": "Delete this photo from “__name__”?",
+      "delete_start": "Delete…",
+      "empty_filter": "No media matches your filters.",
+      "reset_filters": "Clear filters",
+      "capture": "Taken __date__",
+      "missing_received": "Receipt date unknown",
+      "item_position": "Item __n__ of __total__",
+      "previous_photo": "Previous photo",
+      "next_photo": "Next photo",
+      "retry_preview": "Retry preview",
+      "blocked_action": "No changes made. Refresh the gallery and check permissions.",
+      "local_view": "View only in Homey",
+      "compare": "Compare inventories",
+      "compare_hint": "Compare visible and hidden media counts. IDs are frame-specific. This summary downloads no photo files.",
+      "compare_run": "Refresh summary",
+      "compare_counts": "__total__ items · __visible__ visible · __hidden__ hidden",
+      "compare_unknown": "Inventory unavailable",
+      "compare_access": "Viewing not allowed",
+      "compare_busy": "Loading summary…",
     "language": "en",
     "display_photo": "Display on the frame",
     "photo_action_pending": "Sending request…",
@@ -108,6 +132,30 @@
     "preview_budget": "This preview cannot fit in the available memory. Close a preview or refresh."
   },
   "fr": {
+      "compare_types": "__photos__ photos · __videos__ vidéos",
+      "frame_status": "Dernier état connu",
+      "frame_online": "Disponible",
+      "frame_offline": "Indisponible",
+      "frame_waiting": "__count__ en attente · Reprise toutes les __minutes__ min",
+      "confirm_title": "Supprimer cette photo sur « __name__ » ?",
+      "delete_start": "Supprimer…",
+      "empty_filter": "Aucun média ne correspond aux filtres.",
+      "reset_filters": "Réinitialiser les filtres",
+      "capture": "Prise le __date__",
+      "missing_received": "Réception inconnue",
+      "item_position": "Élément __n__ sur __total__",
+      "previous_photo": "Photo précédente",
+      "next_photo": "Photo suivante",
+      "retry_preview": "Réessayer l’aperçu",
+      "blocked_action": "Aucune modification effectuée. Actualisez la galerie et vérifiez les droits.",
+      "local_view": "Consultation uniquement dans Homey",
+      "compare": "Comparer les inventaires",
+      "compare_hint": "Comparez les nombres de médias visibles et masqués. Les identifiants sont propres à chaque cadre. Aucun fichier photo n’est téléchargé pour ce bilan.",
+      "compare_run": "Actualiser le bilan",
+      "compare_counts": "__total__ médias · __visible__ visibles · __hidden__ masqués",
+      "compare_unknown": "Inventaire indisponible",
+      "compare_access": "Consultation non autorisée",
+      "compare_busy": "Chargement du bilan…",
     "language": "fr",
     "display_photo": "Afficher sur le cadre",
     "photo_action_pending": "Demande en cours…",
@@ -205,6 +253,30 @@
     "preview_budget": "Cet aperçu ne peut pas être chargé dans la mémoire disponible. Fermez un aperçu ou actualisez."
   },
   "nl": {
+      "compare_types": "__photos__ foto’s · __videos__ video’s",
+      "frame_status": "Laatst bekende status",
+      "frame_online": "Beschikbaar",
+      "frame_offline": "Niet beschikbaar",
+      "frame_waiting": "__count__ in de wacht · Elke __minutes__ min opnieuw",
+      "confirm_title": "Deze foto van ‘__name__’ verwijderen?",
+      "delete_start": "Verwijderen…",
+      "empty_filter": "Geen media voldoen aan de filters.",
+      "reset_filters": "Filters wissen",
+      "capture": "Gemaakt op __date__",
+      "missing_received": "Ontvangstdatum onbekend",
+      "item_position": "Item __n__ van __total__",
+      "previous_photo": "Vorige foto",
+      "next_photo": "Volgende foto",
+      "retry_preview": "Voorbeeld opnieuw laden",
+      "blocked_action": "Niets gewijzigd. Vernieuw de galerij en controleer de rechten.",
+      "local_view": "Alleen bekijken in Homey",
+      "compare": "Inventarissen vergelijken",
+      "compare_hint": "Vergelijk de aantallen zichtbare en verborgen media. ID’s zijn uniek per lijst. Het overzicht downloadt geen foto’s.",
+      "compare_run": "Overzicht vernieuwen",
+      "compare_counts": "__total__ items · __visible__ zichtbaar · __hidden__ verborgen",
+      "compare_unknown": "Inventaris niet beschikbaar",
+      "compare_access": "Bekijken niet toegestaan",
+      "compare_busy": "Overzicht laden…",
     "language": "nl",
     "display_photo": "Weergeven op de fotolijst",
     "photo_action_pending": "Verzoek wordt verwerkt…",
@@ -302,6 +374,30 @@
     "preview_budget": "Dit voorbeeld past niet in het beschikbare geheugen. Sluit een voorbeeld of vernieuw."
   },
   "de": {
+      "compare_types": "__photos__ Fotos · __videos__ Videos",
+      "frame_status": "Letzter bekannter Status",
+      "frame_online": "Verfügbar",
+      "frame_offline": "Nicht verfügbar",
+      "frame_waiting": "__count__ wartend · Alle __minutes__ Min. erneut",
+      "confirm_title": "Dieses Foto von „__name__“ löschen?",
+      "delete_start": "Löschen…",
+      "empty_filter": "Keine Medien entsprechen den Filtern.",
+      "reset_filters": "Filter zurücksetzen",
+      "capture": "Aufgenommen am __date__",
+      "missing_received": "Empfangsdatum unbekannt",
+      "item_position": "Element __n__ von __total__",
+      "previous_photo": "Vorheriges Foto",
+      "next_photo": "Nächstes Foto",
+      "retry_preview": "Vorschau erneut laden",
+      "blocked_action": "Keine Änderungen. Aktualisiere die Galerie und prüfe die Berechtigungen.",
+      "local_view": "Nur Anzeige in Homey",
+      "compare": "Bestände vergleichen",
+      "compare_hint": "Vergleiche sichtbare und ausgeblendete Medien. Kennungen sind rahmenspezifisch. Diese Übersicht lädt keine Fotos herunter.",
+      "compare_run": "Übersicht aktualisieren",
+      "compare_counts": "__total__ Medien · __visible__ sichtbar · __hidden__ ausgeblendet",
+      "compare_unknown": "Bestand nicht verfügbar",
+      "compare_access": "Keine Leseberechtigung",
+      "compare_busy": "Übersicht wird geladen…",
     "language": "de",
     "display_photo": "Auf dem Bilderrahmen anzeigen",
     "photo_action_pending": "Anfrage wird bearbeitet…",
@@ -429,7 +525,9 @@
       'gallery-error', 'disable-gallery', 'photo-dialog', 'dialog-title', 'dialog-close', 'dialog-image', 'dialog-preview-status',
       'dialog-details', 'dialog-caption', 'delete-warning', 'dialog-read-only', 'dialog-status', 'dialog-cancel', 'delete-photo',
       'toggle-visibility', 'filter-type', 'filter-visibility', 'filter-sort',
-      'display-photo', 'flow-photo-panel', 'flow-photo-name', 'flow-photo-save', 'flow-photo-remove'];
+      'display-photo', 'flow-photo-panel', 'flow-photo-name', 'flow-photo-save', 'flow-photo-remove',
+      'delete-title','delete-back','delete-confirm','prev-photo','next-photo','retry-preview',
+      'summary-refresh','summary-status','frame-summary','empty-title','empty-text','filter-reset'];
     const el = Object.fromEntries(ids.map(id => [id, document.getElementById(id)]));
     const listeners = [], pendingRequests = new Set();
     function supportedLanguage(value) {
@@ -453,6 +551,8 @@
     let active = options.active !== false;
     const filters = { type: 'all', visibility: 'all', sort: 'received_desc' };
     let observer = null;
+    let totalItems = 0, review = null, summarySeq = 0;
+    const galleryEnabled = f => f?.mode === 'manage' || f?.mode === 'view';
     const loadingPreviews = new Set();
 
     function listen(target, type, handler) {
@@ -480,6 +580,7 @@
 
     function errorText(error) {
       const code = String(error && (error.code || error.message) || '').toUpperCase();
+      if (code === 'GALLERY_STALE') return t('stale');
       if (/PERMISSION|ACCESS|FORBIDDEN|UNAUTHORIZED/.test(code)) return t('denied');
       if (/BUSY|QUEUE/.test(code)) return t('busy');
       if (/UNAVAILABLE|TIMEOUT|OFFLINE/.test(code)) return t('unavailable');
@@ -523,7 +624,55 @@
     function normalizeFrame(value) {
       if (!value || typeof value.id !== 'string' || !value.id || value.id.length > 100) return null;
       return { id: value.id, name: cleanText(value.name) || 'Frameo', senderName: cleanText(value.senderName) || 'Homey',
-        mayView: value.mayView === true, mayManage: value.mayManage === true, mode: value.mode === 'manage' ? 'manage' : 'send' };
+        mayView: value.mayView === true, mayManage: value.mode === 'manage' && value.mayManage === true,
+        mode: galleryEnabled(value) ? value.mode : 'send' };
+    }
+
+    function renderSummary(list) {
+      el['frame-summary'].replaceChildren();
+      const date = new Intl.DateTimeFormat(lang, { dateStyle:'short', timeStyle:'short' });
+      for (const raw of list.slice(0,64)) {
+        const view = normalizeFrame(raw);
+        if (!view) continue;
+        const card = document.createElement('article');
+        card.className = 'inventory-card';
+        const add = (tag, text, style) => {
+          const part = document.createElement(tag); part.textContent = text;
+          if (style) part.className = style;
+          card.append(part);
+        };
+        add('h3', view.name);
+        if (typeof raw.available === 'boolean')
+          add('p', t('frame_status') + ' · ' + t(raw.available ? 'frame_online' : 'frame_offline'), 'quiet');
+        const data = raw.inventory;
+        if (!galleryEnabled(view)) add('p',t('send_mode'));
+        else if (!view.mayView) add('p',t('compare_access'));
+        else if (data && ['total','photos','videos'].every(key => Number.isSafeInteger(data[key]) && data[key] >= 0)) {
+          const known = value => Number.isSafeInteger(value) && value >= 0 ? value : '—';
+          add('p',t('compare_counts',{total:data.total,visible:known(data.visible),hidden:known(data.hidden)}));
+          add('p',t('compare_types',data));
+          if (data.at && Number.isFinite(new Date(data.at).getTime())) add('p',date.format(new Date(data.at)),'quiet');
+        } else add('p',t('compare_unknown'));
+        if (Number.isSafeInteger(raw.pendingCount) && Number.isSafeInteger(raw.retryMinutes))
+          add('p',t('frame_waiting',{count:raw.pendingCount,minutes:raw.retryMinutes}),'quiet');
+        el['frame-summary'].append(card);
+      }
+    }
+
+    async function refreshSummary() {
+      if (!active || destroyed || deleting) return;
+      const seq = ++summarySeq;
+      el['summary-status'].textContent = t('compare_busy');
+      el['summary-refresh'].disabled = true;
+      try {
+        const result = await api('GET','/gallery/frames');
+        if (seq !== summarySeq || destroyed || !active) return;
+        if (!Array.isArray(result?.frames)) throw Error('INVALID_RESPONSE');
+        renderSummary(result.frames);
+        el['summary-status'].textContent = result.frames.length ? '' : t('no_frames');
+      } catch (error) {
+        if (!destroyed && seq === summarySeq) el['summary-status'].textContent = errorText(error);
+      } finally { if (!destroyed && seq === summarySeq) el['summary-refresh'].disabled = false; }
     }
 
     function updateFrame(value) {
@@ -531,13 +680,19 @@
       if (!updated || !frame || updated.id !== frame.id) throw new Error('INVALID_RESPONSE');
       frame = updated;
       frames = frames.map(item => item.id === frame.id ? frame : item);
+      // Discard the previous comparison immediately on a permission or mode change.
+      // It may contain counts which this connection is no longer allowed to see.
+      summarySeq++;
+      el['frame-summary'].replaceChildren();
+      el['summary-status'].textContent = '';
+      el['summary-refresh'].disabled = false;
     }
 
     function showFrame() {
-      const enabled = frame && frame.mode === 'manage';
+      const enabled = galleryEnabled(frame);
       const allowed = enabled && frame.mayView;
       el['access-badge'].hidden = !frame;
-      el['access-badge'].textContent = frame ? t(!enabled ? 'send_mode' : frame.mayManage ? 'manage_mode' : 'view_mode') : '';
+      el['access-badge'].textContent = frame ? t(!enabled ? 'send_mode' : frame.mode === 'view' ? 'local_view' : frame.mayManage ? 'manage_mode' : 'view_mode') : '';
       el['friend-name'].textContent = frame ? t('friend_name', { name: frame.senderName }) : '';
       el['permission-panel'].hidden = !frame || allowed;
       el['gallery-section'].hidden = !allowed;
@@ -549,14 +704,18 @@
       el['permission-intro'].textContent = t(enabled ? 'permission_intro' : 'disabled_intro');
       el['permission-step-friend'].textContent = frame ? t('permission_step_friend', { name: frame.senderName }) : '';
       el['read-only-note'].hidden = !allowed || frame.mayManage;
+      el['read-only-note'].textContent = t(frame?.mode === 'view' ? 'local_view' : 'read_only');
     }
 
     function closeDialog(user) {
       if (deleting && !destroyed) return;
       const previousId = modal?.item.id;
+      review = null;
       dialogGeneration++;
       modal = null;
       el['photo-dialog'].hidden = true;
+      el['delete-warning'].hidden = true;
+      el['delete-confirm'].disabled = true;
       el['dialog-image'].hidden = true;
       el['dialog-image'].removeAttribute('src');
       el['dialog-image'].onload = null;
@@ -595,7 +754,18 @@
     }
 
     function updateDeleteButton() {
-      el['delete-photo'].disabled = deleting || !modal || kind(modal.item) === 'video' || !modal.decoded || !frame || !frame.mayManage || needsVerification || !revision;
+      const locked = !active || deleting || !modal || kind(modal.item) === 'video' || !modal.decoded ||
+        !frame || !frame.mayManage || frame.id !== modal.frameId || needsVerification || !revision;
+      if (locked && !deleting) review = null;
+      const confirming = !!review;
+      el['photo-dialog'].classList[confirming ? 'add' : 'remove']('confirming');
+      el['delete-warning'].hidden = !confirming;
+      el['delete-confirm'].disabled = locked || !confirming;
+      el['delete-back'].disabled = deleting || !confirming;
+      el['delete-photo'].disabled = locked || confirming;
+      const at = modal ? items.indexOf(modal.item) : -1;
+      el['prev-photo'].disabled = deleting || confirming || at <= 0;
+      el['next-photo'].disabled = deleting || confirming || at < 0 || at >= items.length - 1;
       if (el['toggle-visibility']) el['toggle-visibility'].disabled = el['delete-photo'].disabled;
       updateDisplayControls();
     }
@@ -607,8 +777,8 @@
 
     function updateDisplayControls() {
       const selection = displaySelection();
-      const disabled = deleting || needsVerification || !selection;
-      el['display-photo'].hidden = el['flow-photo-panel'].hidden = !selection;
+      const disabled = deleting || !!review || needsVerification || !selection;
+      el['display-photo'].hidden = el['flow-photo-panel'].hidden = !selection || !!review;
       el['display-photo'].disabled = el['flow-photo-name'].disabled = disabled;
       el['flow-photo-save'].disabled = disabled || !el['flow-photo-name'].value.trim();
       el['flow-photo-remove'].hidden = !modal?.item.flowName;
@@ -623,7 +793,10 @@
         for (const child of Array.from(parts.cover.children)) if (child.tagName === 'IMG') {
           child.onload = child.onerror = null; child.removeAttribute('src');
         }
-        parts.cover.replaceChildren(); parts.tile.classList.remove('preview-loaded');
+        const placeholder = document.createElement('span');
+        placeholder.className = 'photo-placeholder'; placeholder.textContent = '▧';
+        placeholder.setAttribute('aria-hidden','true');
+        parts.cover.replaceChildren(placeholder); parts.tile.classList.remove('preview-loaded');
       }
       if (entry.blob && window.URL && typeof window.URL.revokeObjectURL === 'function') window.URL.revokeObjectURL(entry.url);
       previews.delete(id);
@@ -673,6 +846,7 @@
       el['dialog-caption'].hidden = true;
       el['dialog-preview-status'].hidden = false;
       el['dialog-preview-status'].textContent = t(entry?.error ? unavailable : 'loading_preview');
+      el['retry-preview'].hidden = !entry?.error;
       modal.decoded = false;
       updateDeleteButton();
       if (!entry || !entry.url) return;
@@ -681,6 +855,7 @@
         if (destroyed || !modal || version !== dialogGeneration) return;
         modal.decoded = true;
         el['dialog-image'].hidden = false;
+        el['dialog-image'].alt = entry.caption || el['dialog-details'].textContent;
         el['dialog-caption'].textContent = entry.caption;
         el['dialog-caption'].hidden = !entry.caption;
         el['dialog-preview-status'].hidden = true;
@@ -695,6 +870,7 @@
         el['dialog-caption'].textContent = '';
         el['dialog-caption'].hidden = true;
         el['dialog-preview-status'].textContent = t(unavailable);
+        el['retry-preview'].hidden = false;
         updateDeleteButton();
       };
       el['dialog-image'].src = entry.url;
@@ -702,17 +878,21 @@
     }
 
     function openDialog(item, tile) {
-      if (destroyed || deleting || !frame || !items.includes(item)) return;
+      if (!active || destroyed || deleting || !frame || !items.includes(item)) return;
+      if (modal) closeDialog(false);
+      review = null;
       previousFocus = tile;
       modal = { item, decoded: false, frameId: frame.id };
       el['flow-photo-name'].value = item.flowName || '';
       el['dialog-title'].textContent = frame.name;
       const video = kind(item) === 'video';
-      el['dialog-details'].textContent = (video ? t('video') + ' · ' : '') +
-        t('received', { date: displayDate(item.receiveDate || item.captureDate) }) + ' · ' + t(item.visible ? 'visible' : 'hidden');
-      if (video && previews.get(item.id)?.error) previews.delete(item.id);
-      el['delete-warning'].hidden = video || !frame.mayManage;
+      el['dialog-details'].textContent = [position(item), video && t('video'),
+        item.captureDate && t('capture', {date: displayDate(item.captureDate)}),
+        item.receiveDate ? t('received', { date: displayDate(item.receiveDate) }) : t('missing_received'),
+        t(item.visible ? 'visible' : 'hidden')].filter(Boolean).join(' · ');
+      if (previews.get(item.id)?.error) previews.delete(item.id);
       el['dialog-read-only'].hidden = video || frame.mayManage;
+      el['dialog-read-only'].textContent = t(frame.mode === 'view' ? 'local_view' : 'read_only');
       el['delete-photo'].hidden = video || !frame.mayManage;
       if (el['toggle-visibility']) {
         el['toggle-visibility'].hidden = video || !frame.mayManage;
@@ -727,15 +907,28 @@
       el['dialog-close'].focus();
     }
 
+    function position(item) {
+      return t('item_position', {n:pageIndex * PAGE_SIZE + items.indexOf(item) + 1, total:totalItems});
+    }
+    function stepPhoto(direction) {
+      if (!modal || deleting || review) return;
+      const item = items[items.indexOf(modal.item) + direction];
+      if (!item) return;
+      openDialog(item, tiles.get(item.id).tile);
+      const button = el[direction < 0 ? 'prev-photo' : 'next-photo'];
+      if (!button.disabled) button.focus();
+    }
+
     function renderTile(item) {
       const tile = document.createElement('button');
       tile.type = 'button'; tile.className = 'photo-tile' + (kind(item) === 'video' ? '' : ' loading') + (item.visible ? '' : ' photo-hidden');
-      tile.setAttribute('aria-label', t('photo_label', { kind: t(kind(item)), date: displayDate(item.captureDate || item.receiveDate), visibility: t(item.visible ? 'visible' : 'hidden') }));
+      const dateLabel = displayDate(filters.sort.startsWith('captured_') ? item.captureDate : item.receiveDate);
+      tile.setAttribute('aria-label', position(item) + ' · ' + t('photo_label', { kind: t(kind(item)), date: dateLabel, visibility: t(item.visible ? 'visible' : 'hidden') }));
       const cover = document.createElement('span'); cover.className = 'photo-cover';
       const placeholder = document.createElement('span'); placeholder.className = 'photo-placeholder'; placeholder.textContent = kind(item) === 'video' ? '▷' : '▧'; placeholder.setAttribute('aria-hidden', 'true');
       cover.append(placeholder);
       const info = document.createElement('span'); info.className = 'photo-info';
-      const date = document.createElement('span'); date.className = 'photo-date'; date.textContent = displayDate(item.captureDate || item.receiveDate);
+      const date = document.createElement('span'); date.className = 'photo-date'; date.textContent = dateLabel;
       const state = document.createElement('span'); state.className = 'photo-state'; state.textContent = t(item.visible ? 'visible' : 'hidden');
       info.append(date, state); tile.append(cover, info);
       tile.addEventListener('click', () => openDialog(item, tile));
@@ -750,6 +943,8 @@
       if (!parts) return;
       parts.tile.classList.remove('loading');
       if (entry.url) {
+        parts.tile.classList.remove('preview-error');
+        parts.state.textContent = t(item.visible ? 'visible' : 'hidden');
         const image = document.createElement('img'); image.alt = ''; image.decoding = 'async';
         image.onload = () => { if (!destroyed && tiles.get(item.id) === parts) parts.tile.classList.add('preview-loaded'); };
         image.onerror = () => {
@@ -774,24 +969,33 @@
         if (loadingPreviews.has(taskKey)) continue;
         loadingPreviews.add(taskKey);
         activePreviews++;
-        api('POST', '/gallery/preview', { id: task.frameId, mediaId: task.item.id }).then(value => {
+        api('POST', '/gallery/preview', { id: task.frameId, mediaId: task.item.id, revision }).then(value => {
           if (!active || destroyed || task.version !== generation || observer && !tiles.get(task.item.id)?.visible && modal?.item.id !== task.item.id) return;
           const entry = retainPreview(task.item.id, value);
           paintPreview(task.item, entry);
-        }).catch(() => {
+        }).catch(error => {
           if (destroyed || task.version !== generation) return;
+          if ((error?.code || error?.message) === 'GALLERY_STALE') {
+            needsVerification = true;
+            previewQueue = [];
+            announce(t('stale'),true);
+            if (modal) el['dialog-status'].textContent = t('stale');
+            updateDeleteButton();
+          }
           const entry = { error: true }; previews.set(task.item.id, entry); paintPreview(task.item, entry);
         }).finally(() => { loadingPreviews.delete(taskKey); activePreviews--; pumpPreviews(); });
       }
     }
 
     async function loadPage(cursor, requestedPage) {
-      if (!active || destroyed || deleting || !frame || frame.mode !== 'manage' || !frame.mayView) return;
+      if (!active || destroyed || deleting || !galleryEnabled(frame) || !frame.mayView) return;
       clearPage();
       const version = generation, frameId = frame.id;
       busy(true); announce(t('loading_photos'));
       try {
-        const result = await api('POST', '/gallery/list', { id: frameId, cursor: cursor || undefined, limit: PAGE_SIZE, ...filters });
+        const result = await api('POST', '/gallery/list', { id: frameId, cursor: cursor || undefined,
+          ...(!cursor && requestedPage > 0 ? {requestPage:requestedPage} : {}),
+          limit: PAGE_SIZE, ...filters });
         if (destroyed || version !== generation) return;
         if (!result || !Array.isArray(result.items) || result.items.length > PAGE_SIZE || typeof result.revision !== 'string' || !result.revision
           || (result.nextCursor != null && typeof result.nextCursor !== 'string')) throw new Error('INVALID_RESPONSE');
@@ -805,10 +1009,16 @@
         });
         revision = result.revision;
         nextCursor = result.nextCursor || null;
-        pageIndex = requestedPage;
-        el['photo-count'].textContent = t('count', { count: Number.isSafeInteger(result.total) && result.total >= items.length ? result.total : items.length });
+        pageIndex = Number.isSafeInteger(result.pageIndex) && result.pageIndex >= 0 ? result.pageIndex : requestedPage;
+        if (pageIndex > 0 && typeof result.previousCursor === 'string') cursors[pageIndex - 1] = result.previousCursor;
+        totalItems = Number.isSafeInteger(result.total) && result.total >= items.length ? result.total : pageIndex * PAGE_SIZE + items.length;
+        el['photo-count'].textContent = t('count', { count:totalItems });
         el['page-label'].textContent = t('page', { page: pageIndex + 1 });
         el['empty-state'].hidden = items.length !== 0;
+        const filtered = filters.type !== 'all' || filters.visibility !== 'all';
+        el['empty-title'].textContent = t(filtered ? 'empty_filter' : 'empty_title');
+        el['empty-text'].hidden = filtered;
+        el['filter-reset'].hidden = !filtered;
         el.pagination.hidden = pageIndex === 0 && !nextCursor;
         items.forEach(renderTile);
         previewQueue = observer ? [] : items.filter(item => kind(item) !== 'video').map(item => ({ item, version, frameId }));
@@ -820,6 +1030,7 @@
 
     async function refresh() {
       if (destroyed || deleting || loading) return;
+      el['frame-summary'].replaceChildren();
       clearPage(); needsVerification = false;
       const version = generation, selectedId = frame && frame.id;
       busy(true); announce(t('loading_frames'));
@@ -829,6 +1040,10 @@
         const values = Array.isArray(result) ? result : result && result.frames;
         if (!Array.isArray(values) || values.length > 64) throw new Error('INVALID_RESPONSE');
         frames = values.map(normalizeFrame).filter(Boolean);
+        summarySeq++;
+        el['summary-refresh'].disabled = false;
+        el['summary-status'].textContent = '';
+        renderSummary(values);
         frame = frames.find(value => value.id === selectedId) || frames[0] || null;
         el['frame-selector'].replaceChildren();
         frames.forEach(value => {
@@ -838,7 +1053,7 @@
         cursors = [null]; pageIndex = 0; showFrame();
         announce(frame ? '' : t('no_frames'));
         busy(false);
-        if (frame && frame.mode === 'manage' && frame.mayView) await loadPage(null, 0);
+        if (galleryEnabled(frame) && frame.mayView) await loadPage(null, 0);
       } catch (err) { if (!destroyed && version === generation) announce(errorText(err), true); }
       finally { if (!destroyed && version === generation) busy(false); }
     }
@@ -852,7 +1067,7 @@
         if (destroyed || version !== generation) return;
         updateFrame(result && result.frame ? result.frame : { ...frame, mode: result && result.mode });
         cursors = [null]; pageIndex = 0; needsVerification = false; showFrame(); announce(''); busy(false);
-        if (frame.mode === 'manage' && frame.mayView) await loadPage(null, 0);
+        if (galleryEnabled(frame) && frame.mayView) await loadPage(null, 0);
       } catch (err) { if (!destroyed && version === generation) announce(errorText(err), true); }
       finally { if (!destroyed && version === generation) busy(false); }
     }
@@ -865,13 +1080,47 @@
         const result = await api('POST', '/gallery/check-access', { id: frameId });
         if (destroyed || version !== generation) return;
         updateFrame(result && result.frame || result); showFrame(); announce(''); busy(false);
-        if (frame.mode === 'manage' && frame.mayView) await loadPage(null, 0);
+        if (galleryEnabled(frame) && frame.mayView) await loadPage(null, 0);
       } catch (err) { if (!destroyed && version === generation) announce(errorText(err), true); }
       finally { if (!destroyed && version === generation) busy(false); }
     }
 
+    async function reloadAfterAction() {
+      const oldPage = pageIndex;
+      const position = modal ? items.indexOf(modal.item) : 0;
+      deleting = false;
+      closeDialog(false);
+      cursors = [null];
+      await loadPage(null, oldPage);
+      if (destroyed || !active) return;
+      const nearby = items[Math.max(0, Math.min(position, items.length - 1))];
+      (tiles.get(nearby?.id)?.tile || el.refresh).focus();
+    }
+
+    function reviewDeletion() {
+      if (el['delete-photo'].disabled || review || !modal || !frame) return;
+      review = {frameId:frame.id, mediaId:modal.item.id, revision};
+      el['delete-title'].textContent = t('confirm_title', { name:frame.name });
+      updateDeleteButton();
+      el['delete-back'].focus();
+    }
+    function cancelDeletion() {
+      if (deleting) return;
+      review = null;
+      updateDeleteButton();
+      el['delete-photo'].focus();
+    }
+    function showMutationFailure(error, uncertain) {
+      const code = error?.code || error?.message;
+      const refused = ['GALLERY_STALE','PERMISSION_REQUIRED','ACCESS_MODE_SEND','PREVIEW_REQUIRED','BUSY','QUEUE_FULL','MEDIA_NOT_FOUND'].includes(code);
+      needsVerification = true;
+      const text = t(code === 'GALLERY_STALE' ? 'stale' : refused ? 'blocked_action' : uncertain);
+      el['dialog-status'].textContent = text;
+      announce(refused ? text : t('refresh_required'), true);
+    }
     async function deletePhoto() {
-      if (destroyed || deleting || needsVerification || !modal || !modal.decoded || !frame || !frame.mayManage || frame.id !== modal.frameId || !revision) return;
+      if (!active || destroyed || deleting || needsVerification || !modal || !modal.decoded || !frame || !frame.mayManage || frame.id !== modal.frameId || !revision ||
+          !review || review.frameId !== frame.id || review.mediaId !== modal.item.id || review.revision !== revision || kind(modal.item) === 'video') return;
       const frameId = frame.id, id = modal.item.id, snapshot = revision;
       deleting = true; busy(loading); updateDeleteButton();
       el['dialog-close'].disabled = true; el['dialog-cancel'].disabled = true;
@@ -880,19 +1129,15 @@
         const result = await api('POST', '/gallery/delete', { id: frameId, mediaId: id, revision: snapshot, confirmation: 'delete' });
         if (destroyed) return;
         if (!result || result.deleted !== true || String(result.mediaId) !== id) throw new Error('INVALID_RESPONSE');
-        deleting = false; closeDialog(false); cursors = [null]; pageIndex = 0;
-        await loadPage(null, 0);
+        await reloadAfterAction();
         if (!destroyed) {
-          el.refresh.focus();
           if (!el['gallery-error'].textContent) announce(t('deleted'));
         }
-      } catch (_) {
+      } catch (error) {
         if (destroyed) return;
-        needsVerification = true;
-        el['dialog-status'].textContent = t('delete_uncertain');
-        announce(t('refresh_required'), true);
+        showMutationFailure(error, 'delete_uncertain');
       } finally {
-        deleting = false;
+        review = null; deleting = false;
         if (!destroyed) {
           el['dialog-close'].disabled = false; el['dialog-cancel'].disabled = false;
           busy(false); updateDeleteButton(); pumpPreviews();
@@ -901,7 +1146,7 @@
     }
 
     async function toggleVisibility() {
-      if (!active || destroyed || deleting || needsVerification || !modal?.decoded || !frame?.mayManage || frame.id !== modal.frameId || !revision) return;
+      if (!active || destroyed || deleting || review || needsVerification || !modal?.decoded || !frame?.mayManage || frame.id !== modal.frameId || !revision || kind(modal.item) === 'video') return;
       const id = modal.item.id, visible = !modal.item.visible;
       deleting = true; busy(false); updateDeleteButton();
       el['dialog-close'].disabled = el['dialog-cancel'].disabled = true;
@@ -910,14 +1155,11 @@
         const result = await api('POST', '/gallery/visibility', { id: frame.id, mediaId: id, revision, visible, confirmation: 'visibility' });
         if (destroyed) return;
         if (!result || result.verified !== true || result.acknowledged !== true || result.mediaId !== id || result.visible !== visible) throw new Error('INVALID_RESPONSE');
-        deleting = false; closeDialog(false); cursors = [null]; pageIndex = 0;
-        await loadPage(null, 0);
+        await reloadAfterAction();
         if (!destroyed && !el['gallery-error'].textContent) announce(t('visibility_changed'));
-      } catch (_) {
+      } catch (error) {
         if (destroyed) return;
-        needsVerification = true;
-        el['dialog-status'].textContent = t('visibility_uncertain');
-        announce(t('refresh_required'), true);
+        showMutationFailure(error, 'visibility_uncertain');
       } finally {
         deleting = false;
         if (!destroyed) {
@@ -929,7 +1171,7 @@
 
     async function useSelectedPhoto(action) {
       const selection = displaySelection();
-      if (!active || destroyed || deleting || needsVerification || !selection) return;
+      if (!active || destroyed || deleting || review || needsVerification || !selection) return;
       const name = action === 'save' ? el['flow-photo-name'].value.trim() : null;
       if (action === 'save' && !name) return;
       deleting = true; busy(false); updateDeleteButton();
@@ -971,6 +1213,10 @@
       if (destroyed || active === next) return;
       active = next;
       if (!active) {
+        summarySeq++;
+        el['frame-summary'].replaceChildren();
+        el['summary-status'].textContent = '';
+        el['summary-refresh'].disabled = false;
         previewQueue = [];
         if (!deleting) { clearPage(); busy(false); }
       } else if (initialized && !loading && !deleting) {
@@ -980,10 +1226,14 @@
 
     function keydown(event) {
       if (!modal) return;
-      if (event.key === 'Escape') { event.preventDefault(); closeDialog(true); }
+      if (event.key === 'Escape') { event.preventDefault(); if (review) cancelDeletion(); else closeDialog(true); }
+      if (event.target !== el['flow-photo-name'] && ['ArrowLeft','ArrowRight'].includes(event.key)) {
+        event.preventDefault(); stepPhoto(event.key === 'ArrowLeft' ? -1 : 1);
+      }
       if (event.key === 'Tab') {
-        const focusable = [el['dialog-close'], el['flow-photo-name'], el['flow-photo-save'], el['flow-photo-remove'],
-          el['display-photo'], el['dialog-cancel'], el['toggle-visibility'], el['delete-photo']].filter(value => value && !value.disabled && !value.hidden);
+        const focusable = [el['dialog-close'], el['retry-preview'], el['prev-photo'], el['next-photo'],
+          el['flow-photo-name'], el['flow-photo-save'], el['flow-photo-remove'], el['delete-back'], el['delete-confirm'],
+          el['display-photo'], el['toggle-visibility'], el['dialog-cancel'], el['delete-photo']].filter(value => value && !value.disabled && !value.hidden);
         if (!focusable.length) { event.preventDefault(); return; }
         const first = focusable[0], last = focusable[focusable.length - 1];
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -1011,7 +1261,14 @@
       el.pagination.setAttribute('aria-label', t('pagination_label'));
       el.refresh.setAttribute('aria-label', t('refresh'));
       listen(el.refresh, 'click', refresh);
-      listen(el['enable-gallery'], 'click', () => changeMode('manage'));
+      listen(el['enable-gallery'], 'click', () => changeMode('view'));
+      listen(el['summary-refresh'], 'click', refreshSummary);
+      listen(el['filter-reset'], 'click', () => {
+        if (loading || deleting) return;
+        filters.type = filters.visibility = el['filter-type'].value = el['filter-visibility'].value = 'all';
+        cursors = [null]; pageIndex = 0;
+        return loadPage(null,0);
+      });
       listen(el['disable-gallery'], 'click', () => changeMode('send'));
       listen(el['check-access'], 'click', checkAccess);
       listen(el['frame-selector'], 'change', () => {
@@ -1019,7 +1276,7 @@
         clearPage(); needsVerification = false;
         frame = frames.find(value => value.id === el['frame-selector'].value) || null;
         cursors = [null]; pageIndex = 0; showFrame(); announce('');
-        if (frame && frame.mode === 'manage' && frame.mayView) loadPage(null, 0);
+        if (galleryEnabled(frame) && frame.mayView) loadPage(null, 0);
       });
       listen(el['previous-page'], 'click', () => { if (!loading && pageIndex > 0) loadPage(cursors[pageIndex - 1], pageIndex - 1); });
       listen(el['next-page'], 'click', () => {
@@ -1030,7 +1287,16 @@
       listen(el['dialog-close'], 'click', () => closeDialog(true));
       listen(el['dialog-cancel'], 'click', () => closeDialog(true));
       listen(el['photo-dialog'], 'click', event => { if (event.target === el['photo-dialog']) closeDialog(true); });
-      listen(el['delete-photo'], 'click', deletePhoto);
+      listen(el['prev-photo'], 'click', () => stepPhoto(-1));
+      listen(el['next-photo'], 'click', () => stepPhoto(1));
+      listen(el['retry-preview'], 'click', () => {
+        if (!modal || deleting || review || destroyed) return;
+        const item = modal.item;
+        releasePreview(item.id); showDialogPreview(); queuePreview(item,true);
+      });
+      listen(el['delete-photo'], 'click', reviewDeletion);
+      listen(el['delete-back'], 'click', cancelDeletion);
+      listen(el['delete-confirm'], 'click', deletePhoto);
       listen(el['display-photo'], 'click', () => useSelectedPhoto('display'));
       listen(el['flow-photo-name'], 'input', updateDisplayControls);
       listen(el['flow-photo-save'], 'click', () => useSelectedPhoto('save'));
@@ -1045,10 +1311,19 @@
         });
       }
       listen(document, 'keydown', keydown);
-      if (typeof window.addEventListener === 'function') listen(window, 'pagehide', destroy);
+      if (typeof window.addEventListener === 'function') {
+        listen(window, 'pagehide', event => {
+          if (!event.persisted) { destroy(); return; }
+          summarySeq++;
+          el['frame-summary'].replaceChildren();
+          if (!deleting) { clearPage(); busy(false); }
+        });
+        listen(window, 'pageshow', event => { if (event.persisted && active && !destroyed) return refresh(); });
+      }
       if (typeof Homey.on === 'function') Homey.on('gallery.changed', value => {
         if (destroyed || deleting || !frame || value && value.id && value.id !== frame.id) return;
         needsVerification = true; updateDeleteButton(); announce(t('stale'));
+        if (modal) el['dialog-status'].textContent = t('stale');
       });
       Homey.ready();
       return refresh();

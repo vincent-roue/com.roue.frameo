@@ -1,19 +1,19 @@
 {
-  "version": "0.14.1",
+  "version": "0.15.0",
   "toolchain": "go1.27.3",
   "binaries": [
     {
       "platform": "linux/arm64",
       "path": "bin/homey-frameo-linux-arm64",
-      "sha256": "174d807792fccc5c2dcaa512d04430fc7a8500daebbbba39d7d507f3ebf7ad3d"
+      "sha256": "53d7a54079c32d7cc9ad737e004d276e9e70dc4ee670ac26291b4af32b6a0840"
     },
     {
       "platform": "linux/amd64",
       "path": "bin/homey-frameo-linux-amd64",
-      "sha256": "56eb45b5283707c7e07e5f6452bc402e3478eeae6e5957df6b7bd5d0ed61b2d8"
+      "sha256": "490465346ed6ce4ca5d66d28104eac67b24959c7d9540c044205310a63de6cf8"
     }
   ],
-  "basis": "The unchanged ARM64 engine was previously exercised on Homey Pro (2023) with a Pexar PX-110. The Linux AMD64 build uses the same source with CGO disabled. An actual Linux AMD64 startup check runs in GitHub Actions. A complete frame session on Homey Self-Hosted Server remains untested.",
+  "basis": "Inbound 18/20 compatibility port. Outbound stays 18. ARM64 tested on Homey Pro (2023) with a real frame for metadata and inventory. No live frame test on Homey Self-Hosted Server.",
   "candidateChecks": "Homey publish-level package validation, JavaScript runtime-selection tests and native Go protocol tests.",
   "windowsTestExceptions": [
     "TestCreateMakesAnIdentity (POSIX permissions)",

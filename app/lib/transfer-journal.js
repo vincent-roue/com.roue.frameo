@@ -13,7 +13,7 @@ const REASONS = new Set(['URL_INVALID', 'IMAGE_TOO_LARGE', 'IMAGE_FORMAT_UNSUPPO
 const REASON_KEYS = { URL_INVALID: 'errors.url_invalid', IMAGE_TOO_LARGE: 'errors.image_too_large',
   IMAGE_FORMAT_UNSUPPORTED: 'errors.image_invalid', INVALID_IMAGE: 'errors.image_invalid', DOWNLOAD_FAILED: 'errors.download_failed',
   FRAME_UNKNOWN: 'errors.frame_unavailable', FRAME_UNAVAILABLE: 'errors.frame_unavailable', CONNECTION_FAILED: 'errors.frame_unavailable',
-  CONNECTION_REFUSED: 'errors.frame_unavailable', AUTHENTICATION_FAILED: 'errors.frame_unavailable', TIMEOUT: 'errors.timeout',
+  CONNECTION_REFUSED: 'errors.frame_refused', AUTHENTICATION_FAILED: 'errors.frame_unavailable', TIMEOUT: 'errors.timeout',
   BUSY: 'errors.busy', QUEUE_FULL: 'errors.busy', ENGINE_NOT_READY: 'errors.not_ready', ENGINE_CONFIG_INVALID: 'errors.not_ready',
   SEND_UNCONFIRMED: 'errors.send_uncertain', SEND_UNVERIFIED: 'errors.send_uncertain', ABORTED: 'errors.transfer_cancelled',
   TRANSFER_CANCELLED: 'errors.transfer_cancelled', TRANSFER_RESTART_QUEUED: 'errors.transfer_restart_queued',
@@ -23,7 +23,8 @@ const reasonCode = error => REASONS.has(error?.code || error) ? error?.code || e
 const clone = value => JSON.parse(JSON.stringify(value));
 function summary(results) {
   return { total: results.length, succeeded: results.filter(value => value.status === 'succeeded').length,
-    failed: results.filter(value => value.status === 'failed').length, uncertain: results.filter(value => value.status === 'uncertain').length };
+    failed: results.filter(value => value.status === 'failed').length, uncertain: results.filter(value => value.status === 'uncertain').length,
+    waiting: results.filter(value => value.status === 'waiting').length };
 }
 function jobStatus(results) {
   if (results.some(value => value.status === 'running')) return 'running';
@@ -50,12 +51,14 @@ class TransferJournal {
         if (status === 'running') { status = 'uncertain'; code = 'TRANSFER_RESTART_RUNNING'; }
         const result = { frameId: value.frameId, name: publicName(value.name) || 'Frameo', status };
         if (code) result.code = code;
+        if (Number.isSafeInteger(value.attempts) && value.attempts >= 0) result.attempts = value.attempts;
         if (value.completedAt) result.completedAt = validTime(value.completedAt, this.stamp());
         try { if (value.mediaId) result.mediaId = validateMediaId(value.mediaId); } catch {}
         return result;
       });
       return { id: job.id, createdAt: validTime(job.createdAt, this.stamp()), completedAt: validTime(job.completedAt, this.stamp()),
         ...(job.startedAt ? { startedAt: validTime(job.startedAt, this.stamp()) } : {}),
+        ...(job.expiresAt ? { expiresAt: validTime(job.expiresAt, this.stamp()) } : {}),
         initiator: job.initiator === 'manual' ? 'manual' : 'flow', source: job.source === 'image' ? 'image' : 'url',
         targetName: publicName(job.targetName) || 'Frameo', status: jobStatus(results), phase: 'done', results };
     }).filter(job => job.results.length);

@@ -94,7 +94,7 @@ class FrameoMediaMonitor {
   guard(device, state, generation, signal, { permission = true, busy = true } = {}) {
     if (this.closed || this.app.stopping || device.stopped || signal?.aborted || state.generation !== generation) throw coded('ABORTED');
     if (!this.app.getDevices().includes(device)) throw coded('FRAME_UNKNOWN');
-    if (device.accessMode() !== 'manage') throw coded('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(device.accessMode())) throw coded('ACCESS_MODE_SEND');
     if (permission && device.lastInfo?.mayView !== true) throw coded('PERMISSION_REQUIRED');
     if (busy && (this.app.activeTransfer || this.app.transferQueue?.length || this.app.permissionTask || device.operation ||
       device.preview?.loadingPromise || this.app.gallery?.deleting?.has(device.peer()))) throw coded('BUSY');
@@ -135,11 +135,27 @@ class FrameoMediaMonitor {
       this.guard(device, state, generation, combined);
       if (scopeFor(device) !== scope) throw coded('ABORTED');
       const items = normalItems(raw), counts = countItems(items), checkedAt = new Date(this.now()).toISOString(), latestReceivedAt = latestReceipt(items);
+      const visibleHash = createHash('sha256')
+        .update(items.filter(item => item.visible === true).map(item => item.mediaId).sort().join(',')).digest('hex');
+      if (device.preview?.lastMediaId && !items.some(item => item.mediaId === device.preview.lastMediaId && item.visible === true)) {
+        const mediaId = device.preview.lastMediaId;
+        await device.preview.invalidateMedia?.(mediaId);
+        this.app.gallery?.notify?.(device.peer(), mediaId, 'visibility', false);
+      }
+      if (previous && saved.visibleHash && saved.visibleHash !== visibleHash) {
+        this.app.gallery?.changed?.(device.peer());
+        // A widget can show an older photo. Clear it if the visible set lost an item.
+        const retained = items.filter(item => item.visible === true && previous.has(item.mediaId)).map(item => item.mediaId).sort();
+        if (createHash('sha256').update(retained.join(',')).digest('hex') !== saved.visibleHash) {
+          this.app.gallery?.notify?.(device.peer(), undefined, 'invalidate');
+        }
+      }
+      this.guard(device, state, generation, combined);
       const added = [], baseline = previous === null; let addedCount = 0;
       if (!baseline) for (const item of items) if (!previous.has(item.mediaId)) {
         addedCount++; if (added.length < MAX_ADDED) added.push({ mediaId: item.mediaId, type: item.type, receiveDate: item.receiveDate });
       }
-      const next = { version: 1, scope, checkedAt, ids: items.map(item => item.mediaId), counts, latestReceivedAt };
+      const next = { version: 1, scope, checkedAt, visibleHash, ids: items.map(item => item.mediaId), counts, latestReceivedAt };
       if (Buffer.byteLength(JSON.stringify(next)) > MAX_STORE_BYTES) throw coded('TOO_MANY_MEDIA');
       try {
         await this.write(state, () => {

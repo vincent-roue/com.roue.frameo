@@ -136,14 +136,14 @@
       });
     }
     function galleryChanged(value) {
-      if (destroyed || !value || value.id !== deviceId || typeof value.mediaId !== 'string') return;
-      const affected = value.mediaId === currentMediaId;
+      if (destroyed || !value || value.id !== deviceId || (value.change !== 'invalidate' && typeof value.mediaId !== 'string')) return;
+      const affected = value.change === 'invalidate' || value.mediaId === currentMediaId;
       if (!affected && !busy) return;
       generation++; stopRotation();
       for (const done of [...pendingApi]) done({ code: 'ABORTED' });
       busy = false;
       if (affected) { clearPhoto(); showState('error'); }
-      else if (photoUrl) showState('photo');
+      else if (photoUrl) { showState('photo'); scheduleRotation(); }
       else showState('error');
     }
     function t(key) {

@@ -42,7 +42,7 @@ class FrameoWidget {
     if (this.app.stopping || device.stopped || device.preview?.closed) throw this.fail('ABORTED');
     if (this.device(id) !== device) throw this.fail('WIDGET_DEVICE_INVALID');
     if (device.stopped !== false || !device.preview || typeof device.preview.load !== 'function' || typeof device.preview.refresh !== 'function') throw this.fail('ENGINE_NOT_READY');
-    if (device.accessMode() !== 'manage') throw this.fail('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(device.accessMode())) throw this.fail('ACCESS_MODE_SEND');
     if (device.lastInfo?.mayView !== true) throw this.fail('PERMISSION_REQUIRED');
   }
 

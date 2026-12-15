@@ -34,7 +34,9 @@
     "frameo_permissions",
     "frameo_photo_count",
     "frameo_video_count",
-    "frameo_media_checked"
+    "frameo_media_checked",
+    "measure_frameo_pending",
+    "frameo_retry"
   ],
   "pair": [
     {
@@ -65,6 +67,15 @@
             "fr": "Envoyer des photos",
             "nl": "Foto’s verzenden",
             "de": "Fotos senden"
+          }
+        },
+        {
+          "id": "view",
+          "label": {
+            "en": "Send photos and browse only",
+            "fr": "Envoyer et consulter sans modifier",
+            "nl": "Verzenden en alleen bekijken",
+            "de": "Senden und nur ansehen"
           }
         },
         {
@@ -143,6 +154,32 @@
         "nl": "De naam die bij de door Homey verzonden foto’s wordt getoond.",
         "de": "Der Name, der bei den von Homey gesendeten Fotos angezeigt wird."
       }
+    },
+    {
+      "type": "number",
+      "id": "retry_minutes",
+      "label": {
+        "en": "Retry interval",
+        "fr": "Délai entre deux tentatives",
+        "nl": "Opnieuw proberen na",
+        "de": "Wiederholungsintervall"
+      },
+      "min": 1,
+      "max": 1440,
+      "step": 1,
+      "value": 120,
+      "units": {
+        "en": "min",
+        "fr": "min",
+        "nl": "min",
+        "de": "Min."
+      },
+      "hint": {
+        "en": "After a connection failure before sending. Default 120 min. Waiting photos expire after 48 hours or an app restart.",
+        "fr": "En cas d’échec avant envoi. Par défaut 120 min. Les photos en attente expirent après 48 h ou au redémarrage de l’app.",
+        "nl": "Bij verbindingsfouten vóór verzending. Standaard 120 min. Wachtende foto’s vervallen na 48 uur of bij een herstart.",
+        "de": "Bei Verbindungsfehlern vor dem Versand. Standard 120 Min. Wartende Fotos verfallen nach 48 Stunden oder beim App-Neustart."
+      }
     }
   ],
   "capabilitiesOptions": {
@@ -197,6 +234,13 @@
     "frameo_latest_received": {
       "preventTag": true,
       "preventInsights": true
+    },
+    "measure_frameo_pending": {
+      "preventInsights": true
+    },
+    "frameo_retry": {
+      "preventInsights": true,
+      "preventTag": true
     }
   }
 }

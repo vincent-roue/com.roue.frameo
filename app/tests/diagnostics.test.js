@@ -185,9 +185,14 @@ test('diagnostics constructs a strict snapshot without reading identifiers, medi
   assert.deepEqual(report.frames, [
     {
       frame: 1,
-      connection: 'local',
+      lastSuccessfulRoute: 'local',
+      lastSuccessfulCheckAt: null,
       mode: 'manage',
       available: true,
+      currentErrorCode:null,
+      pendingCount:null,
+      retryMinutes:null,
+      automaticRefresh:{ enabled:null, running:null, nextCheckAt:null },
       grants: { view: true, manage: false, backup: null, sharePairing: false },
     },
   ]);
@@ -250,7 +255,7 @@ test('invalid or opaque values never become diagnostic strings or numbers', () =
   assert.equal(report.runtime.errorCode, 'UNKNOWN_ERROR');
   assert.equal(report.runtime.architecture, null);
   assert.equal(report.frames[0].mode, 'unknown');
-  assert.equal(report.frames[0].connection, 'unknown');
+  assert.equal(report.frames[0].lastSuccessfulRoute, 'unknown');
   assert.equal(report.frames[0].grants.view, null);
   assert.equal(report.memory.node.rssBytes, null);
   assert.equal(report.performance.operations.length, 1);
@@ -306,8 +311,8 @@ test('temporary frame numbers do not persist an ID mapping between reports', () 
   app.getDevices = () => devices;
   const a = getReport(app, { now, memoryUsage, randomInt: () => 0 });
   const b = getReport(app, { now, memoryUsage, randomInt: (limit) => limit - 1 });
-  assert.equal(a.frames[0].connection, 'relay');
-  assert.equal(b.frames[0].connection, 'local');
+  assert.equal(a.frames[0].lastSuccessfulRoute, 'relay');
+  assert.equal(b.frames[0].lastSuccessfulRoute, 'local');
   assert.deepEqual(Object.keys(devices[0]).sort(), ['accessMode', 'getAvailable', 'lastInfo']);
 });
 
@@ -359,4 +364,53 @@ test('diagnostics retains safe heap measurements when the Homey jail denies RSS 
     process.memoryUsage = originalMemoryUsage;
     v8.getHeapStatistics = originalHeapStatistics;
   }
+});
+
+test('a stale route never stands in for current connectivity, and next check reflects the scheduler',()=>{
+  const {app,device}=fixture();
+  device.diagnosticStatus=()=>({available:false,errorCode:'TIMEOUT',pendingCount:2,retryMinutes:120,name:privateValue});
+  device.lastChecked='2026-11-04T09:11:12.000Z';
+  device.refreshScheduler={stats:()=>({enabled:true,scheduled:true,running:false,nextRunAt:now()+120000,lastErrorCode:privateValue})};
+  const report=getReport(app,{now,memoryUsage});
+  const row=report.frames[0];
+  assert.equal(row.lastSuccessfulRoute,'local');
+  assert.equal(row.lastSuccessfulCheckAt,'2026-11-04T09:11:00.000Z');
+  assert.equal(row.currentErrorCode,'TIMEOUT');
+  assert.equal(row.available,false);
+  assert.equal(row.pendingCount,2);
+  assert.equal(row.retryMinutes,120);
+  assert.equal(row.automaticRefresh.nextCheckAt,'2026-11-04T10:14:00.000Z');
+  assert(!serialize(report).includes(privateValue));
+  assert.deepEqual(forbiddenReads,[]);
+  row.currentErrorCode=privateValue;
+  assert.throws(()=>serialize(report),/DIAGNOSTIC_INVALID/);
+});
+
+test('incomplete schedules, invalid fields and unknown errors never expose raw strings',()=>{
+  const {app,device}=fixture();
+  device.diagnosticStatus=()=>({available:privateValue,errorCode:privateValue,pendingCount:55555555,retryMinutes:0});
+  device.lastChecked=privateValue;
+  for(const stats of [{enabled:false,scheduled:true,nextRunAt:now()},{enabled:true,running:true,nextRunAt:now()},{enabled:true,scheduled:true,nextRunAt:privateValue}]){
+    device.refreshScheduler={stats:()=>stats};
+    const report=getReport(app,{now,memoryUsage});
+    const row=report.frames[0];
+    assert.equal(row.automaticRefresh.nextCheckAt,null);
+    assert.equal(row.lastSuccessfulCheckAt,null);
+    assert.equal(row.currentErrorCode,'UNKNOWN_ERROR');
+    assert.equal(row.pendingCount,null);
+    assert.equal(row.retryMinutes,null);
+    assert.ok(!serialize(report).includes(privateValue));
+  }
+});
+
+test('browser export understands display operations and deferred job outcomes',()=>{
+  const {app}=fixture();
+  app.engine.performanceStats=()=>({operations:OPERATIONS.map(operation=>({operation,failures:[{code:'DISPLAY_UNVERIFIED',count:1}]}))});
+  app.transfers.journal.jobs=[{status:'waiting',results:[]},{status:'failed',results:[
+    {status:'failed',code:'TRANSFER_DEFERRED_EXPIRED'},{status:'failed',code:'TRANSFER_DEFERRED_LIMIT'}]}];
+  const report=getReport(app,{now,memoryUsage});
+  assert.equal(report.counts.historyStatus.waiting,1);
+  assert.equal(report.counts.historyStatus.queued,0);
+  assert.equal(report.performance.operations.length,10);
+  assert.doesNotThrow(()=>serialize(report));
 });

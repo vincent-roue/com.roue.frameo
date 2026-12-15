@@ -1,0 +1,15 @@
+{
+  "title": {
+    "en": "Retry pending photos now",
+    "fr": "Réessayer maintenant les photos en attente",
+    "nl": "Wachtende foto’s nu opnieuw verzenden",
+    "de": "Wartende Fotos jetzt erneut senden"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=queue"
+    }
+  ]
+}

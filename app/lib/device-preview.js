@@ -137,7 +137,7 @@ class DevicePreview {
 
   checkAllowed(generation = this.generation, signal) {
     if (this.closed || this.device.stopped || generation !== this.generation || signal?.aborted) throw new FrameoError('ABORTED');
-    if (this.device.accessMode() !== 'manage') throw new FrameoError('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(this.device.accessMode())) throw new FrameoError('ACCESS_MODE_SEND');
     if (this.device.lastInfo?.mayView !== true) throw new FrameoError('PERMISSION_REQUIRED');
   }
 

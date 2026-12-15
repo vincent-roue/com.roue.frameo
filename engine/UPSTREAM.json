@@ -9,12 +9,16 @@
     "cmd/homey-frameo/display_test.go",
     "cmd/homey-frameo/video_thumbnail_test.go",
     "internal/frameo/display.go",
-    "internal/frameo/display_test.go"
+    "internal/frameo/display_test.go",
+    "internal/frameo/audit_core_test.go",
+    "cmd/homey-frameo/audit_homey_test.go",
+    "cmd/homey-frameo/audit_visibility_test.go"
   ],
   "modifiedUpstreamFiles": [
     "go.mod",
     "go.sum",
-    "internal/frameo/types.go"
+    "internal/frameo/types.go",
+    "internal/frameo/frame.go"
   ],
   "build": {
     "toolchain": "go1.27.3",
@@ -28,5 +32,9 @@
       "linux/arm64",
       "linux/amd64"
     ]
+  },
+  "protocolBackport": {
+    "source": "https://github.com/borje/unframeo/pull/5",
+    "description": "Accept 18/20 inbound in both readers, retain 18 outbound. Handle fragmented media lists in visibility operations."
   }
 }

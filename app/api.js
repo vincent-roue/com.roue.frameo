@@ -1,5 +1,7 @@
 'use strict';
 module.exports = {
+  async relayConfigure({homey, body}) { return homey.app.relay.configure(body?.key,body?.host); },
+  async relayList({homey}) { return { queues: homey.app.relay.list() }; },
   async status({ homey }) { return homey.app.getPublicStatus(); },
   async diagnostics({ homey }) { return { report: require('./lib/frameo-diagnostics').getReport(homey.app) }; },
   async refresh({ homey, body }) { const device = homey.app.getDevice(body?.id); await device.refreshDetails(); return device.publicStatus(); },
@@ -29,6 +31,11 @@ module.exports = {
   async transfersManual({ homey, body }) { return homey.app.transfers.enqueueManual(body || {}); },
   async transfersJob({ homey, query }) { return homey.app.transfers.get(query?.jobId); },
   async transfersHistory({ homey }) { return homey.app.transfers.history(); },
+  async transfersRetry({ homey, body }) { return homey.app.getDevice(body?.frameId).retryPending(); },
+  async transfersCancel({ homey, body }) {
+    const device = homey.app.getDevice(body?.frameId);
+    return homey.app.transfers.cancelWaiting(body?.jobId, device.getData().id);
+  },
   async transfersClear({ homey }) { return homey.app.transfers.clear(); },
   async transfersFinish({ homey, body }) { return homey.app.transfers.finishBatch(body?.batchId); },
   async uploadsStart({ homey, body }) { return homey.app.uploads.start(body || {}); },

@@ -1,8 +1,8 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.roue.frameo",
-  "version": "0.14.1",
-  "source": "https://github.com/vincent-roue/com.roue.frameo/tree/v0.14.1",
+  "version": "0.15.0",
+  "source": "https://github.com/vincent-roue/com.roue.frameo",
   "homeyCommunityTopicId": 161844,
   "compatibility": ">=12.9.0",
   "sdk": 3,
@@ -143,6 +143,22 @@
     "diagnostics": {
       "method": "GET",
       "path": "/diagnostics"
+    },
+    "transfersRetry": {
+      "method": "POST",
+      "path": "/transfers/retry"
+    },
+    "transfersCancel": {
+      "method": "POST",
+      "path": "/transfers/cancel"
+    },
+    "relayConfigure": {
+      "method": "POST",
+      "path": "/relay/configure"
+    },
+    "relayList": {
+      "method": "GET",
+      "path": "/relay/list"
     }
   },
   "contributors": {
@@ -157,6 +173,115 @@
   },
   "flow": {
     "triggers": [
+      {
+        "title": {
+          "en": "A photo batch finishes",
+          "fr": "Un lot de photos est terminé",
+          "nl": "Een fotoreeks is voltooid",
+          "de": "Eine Fotoserie wurde abgeschlossen"
+        },
+        "tokens": [
+          {
+            "name": "reference",
+            "type": "string",
+            "title": {
+              "en": "Reference",
+              "fr": "Référence",
+              "nl": "Referentie",
+              "de": "Referenz"
+            }
+          },
+          {
+            "name": "target",
+            "type": "string",
+            "title": {
+              "en": "Destination",
+              "fr": "Destination",
+              "nl": "Bestemming",
+              "de": "Ziel"
+            }
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "title": {
+              "en": "Status",
+              "fr": "Résultat",
+              "nl": "Status",
+              "de": "Status"
+            }
+          },
+          {
+            "name": "photos",
+            "type": "number",
+            "title": {
+              "en": "Photos",
+              "fr": "Photos",
+              "nl": "Foto’s",
+              "de": "Fotos"
+            }
+          },
+          {
+            "name": "succeeded",
+            "type": "number",
+            "title": {
+              "en": "Confirmed deliveries",
+              "fr": "Réceptions confirmées",
+              "nl": "Bevestigd",
+              "de": "Bestätigt"
+            }
+          },
+          {
+            "name": "failed",
+            "type": "number",
+            "title": {
+              "en": "Failed deliveries",
+              "fr": "Envois échoués",
+              "nl": "Mislukt",
+              "de": "Fehlgeschlagen"
+            }
+          },
+          {
+            "name": "uncertain",
+            "type": "number",
+            "title": {
+              "en": "Unconfirmed deliveries",
+              "fr": "Réceptions incertaines",
+              "nl": "Onbevestigd",
+              "de": "Unbestätigt"
+            }
+          }
+        ],
+        "id": "batch_complete"
+      },
+      {
+        "title": {
+          "en": "The number of pending photos changes",
+          "fr": "Le nombre de photos en attente change",
+          "nl": "Het aantal wachtende foto’s verandert",
+          "de": "Die Anzahl wartender Fotos ändert sich"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=queue"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "count",
+            "type": "number",
+            "title": {
+              "en": "Pending photos",
+              "fr": "Photos en attente",
+              "nl": "Wachtende foto’s",
+              "de": "Wartende Fotos"
+            }
+          }
+        ],
+        "id": "external_pending_changed"
+      },
       {
         "title": {
           "en": "The frame is reachable again",
@@ -191,6 +316,34 @@
           }
         ],
         "id": "frame_back_online"
+      },
+      {
+        "title": {
+          "en": "The frame becomes unreachable",
+          "fr": "Le cadre devient injoignable",
+          "nl": "De fotolijst wordt onbereikbaar",
+          "de": "Der Rahmen ist nicht mehr erreichbar"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "checked_at",
+            "type": "string",
+            "title": {
+              "en": "Checked at",
+              "fr": "Vérifié à",
+              "nl": "Gecontroleerd op",
+              "de": "Geprüft am"
+            }
+          }
+        ],
+        "id": "frame_offline"
       },
       {
         "title": {
@@ -284,6 +437,34 @@
       },
       {
         "title": {
+          "en": "The number of pending photos changes",
+          "fr": "Le nombre de photos en attente change",
+          "nl": "Het aantal wachtende foto’s verandert",
+          "de": "Die Anzahl wartender Fotos ändert sich"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "count",
+            "type": "number",
+            "title": {
+              "en": "Pending photos",
+              "fr": "Photos en attente",
+              "nl": "Wachtende foto’s",
+              "de": "Wartende Fotos"
+            }
+          }
+        ],
+        "id": "pending_changed"
+      },
+      {
+        "title": {
           "en": "A photo could not be sent",
           "fr": "L’envoi d’une photo a échoué",
           "nl": "Een foto kon niet worden verzonden",
@@ -344,9 +525,53 @@
           }
         ],
         "id": "photo_received"
+      },
+      {
+        "title": {
+          "en": "Delivery service status changes",
+          "fr": "L’état du service d’envoi change",
+          "nl": "De status van de verzendservice verandert",
+          "de": "Status des Versanddienstes ändert sich"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=queue"
+          }
+        ],
+        "tokens": [
+          {
+            "type": "boolean",
+            "name": "ready",
+            "title": {
+              "en": "Connected",
+              "fr": "Connecté",
+              "nl": "Verbonden",
+              "de": "Verbunden"
+            }
+          }
+        ],
+        "id": "relay_status_changed"
       }
     ],
     "conditions": [
+      {
+        "title": {
+          "en": "There !{{are|are no}} pending photos",
+          "fr": "Il !{{y a des|n’y a pas de}} photos en attente",
+          "nl": "Er !{{zijn|zijn geen}} wachtende foto’s",
+          "de": "Es gibt !{{wartende|keine wartenden}} Fotos"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=queue"
+          }
+        ],
+        "id": "external_photos_waiting"
+      },
       {
         "title": {
           "en": "The frame !{{is|is not}} reachable",
@@ -362,6 +587,22 @@
           }
         ],
         "id": "frame_reachable"
+      },
+      {
+        "title": {
+          "en": "There !{{are|are no}} pending photos",
+          "fr": "Il !{{y a des|n’y a pas de}} photos en attente",
+          "nl": "Er !{{zijn|zijn geen}} wachtende foto’s",
+          "de": "Es gibt !{{wartende|keine wartenden}} Fotos"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "id": "photos_waiting"
       }
     ],
     "actions": [
@@ -411,6 +652,22 @@
       },
       {
         "title": {
+          "en": "Retry pending photos now",
+          "fr": "Réessayer maintenant les photos en attente",
+          "nl": "Wachtende foto’s nu opnieuw verzenden",
+          "de": "Wartende Fotos jetzt erneut senden"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=queue"
+          }
+        ],
+        "id": "external_retry_pending"
+      },
+      {
+        "title": {
           "en": "Refresh frame information",
           "fr": "Actualiser les informations du cadre",
           "nl": "Informatie over de fotolijst vernieuwen",
@@ -424,6 +681,22 @@
           }
         ],
         "id": "refresh_frame"
+      },
+      {
+        "title": {
+          "en": "Retry pending photos now",
+          "fr": "Réessayer maintenant les photos en attente",
+          "nl": "Wachtende foto’s nu opnieuw verzenden",
+          "de": "Wartende Fotos jetzt erneut senden"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "id": "retry_pending"
       },
       {
         "title": {
@@ -776,7 +1049,9 @@
         "frameo_permissions",
         "frameo_photo_count",
         "frameo_video_count",
-        "frameo_media_checked"
+        "frameo_media_checked",
+        "measure_frameo_pending",
+        "frameo_retry"
       ],
       "pair": [
         {
@@ -807,6 +1082,15 @@
                 "fr": "Envoyer des photos",
                 "nl": "Foto’s verzenden",
                 "de": "Fotos senden"
+              }
+            },
+            {
+              "id": "view",
+              "label": {
+                "en": "Send photos and browse only",
+                "fr": "Envoyer et consulter sans modifier",
+                "nl": "Verzenden en alleen bekijken",
+                "de": "Senden und nur ansehen"
               }
             },
             {
@@ -885,6 +1169,32 @@
             "nl": "De naam die bij de door Homey verzonden foto’s wordt getoond.",
             "de": "Der Name, der bei den von Homey gesendeten Fotos angezeigt wird."
           }
+        },
+        {
+          "type": "number",
+          "id": "retry_minutes",
+          "label": {
+            "en": "Retry interval",
+            "fr": "Délai entre deux tentatives",
+            "nl": "Opnieuw proberen na",
+            "de": "Wiederholungsintervall"
+          },
+          "min": 1,
+          "max": 1440,
+          "step": 1,
+          "value": 120,
+          "units": {
+            "en": "min",
+            "fr": "min",
+            "nl": "min",
+            "de": "Min."
+          },
+          "hint": {
+            "en": "After a connection failure before sending. Default 120 min. Waiting photos expire after 48 hours or an app restart.",
+            "fr": "En cas d’échec avant envoi. Par défaut 120 min. Les photos en attente expirent après 48 h ou au redémarrage de l’app.",
+            "nl": "Bij verbindingsfouten vóór verzending. Standaard 120 min. Wachtende foto’s vervallen na 48 uur of bij een herstart.",
+            "de": "Bei Verbindungsfehlern vor dem Versand. Standard 120 Min. Wartende Fotos verfallen nach 48 Stunden oder beim App-Neustart."
+          }
         }
       ],
       "capabilitiesOptions": {
@@ -939,9 +1249,87 @@
         "frameo_latest_received": {
           "preventTag": true,
           "preventInsights": true
+        },
+        "measure_frameo_pending": {
+          "preventInsights": true
+        },
+        "frameo_retry": {
+          "preventInsights": true,
+          "preventTag": true
         }
       },
       "id": "frameo"
+    },
+    {
+      "name": {
+        "en": "External queue",
+        "fr": "File externe",
+        "nl": "Externe wachtrij",
+        "de": "Externe Warteschlange"
+      },
+      "class": "other",
+      "images": {
+        "small": "/drivers/queue/assets/images/small.png",
+        "large": "/drivers/queue/assets/images/large.png"
+      },
+      "capabilities": [
+        "measure_frameo_pending",
+        "frameo_frame_status",
+        "frameo_retry"
+      ],
+      "capabilitiesOptions": {
+        "frameo_frame_status": {
+          "title": {
+            "en": "Delivery service",
+            "fr": "Service d’envoi",
+            "nl": "Verzendservice",
+            "de": "Versanddienst"
+          },
+          "preventInsights": true
+        }
+      },
+      "pair": [
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "next": "add_devices"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "settings": [
+        {
+          "type": "number",
+          "id": "retry_minutes",
+          "label": {
+            "en": "Retry interval",
+            "fr": "Délai entre deux tentatives",
+            "nl": "Opnieuw proberen na",
+            "de": "Wiederholungsintervall"
+          },
+          "min": 1,
+          "max": 1440,
+          "step": 1,
+          "value": 120,
+          "units": {
+            "en": "min",
+            "fr": "min",
+            "nl": "min",
+            "de": "Min."
+          },
+          "hint": {
+            "en": "Time between automatic retries for this external queue.",
+            "fr": "Intervalle entre les tentatives automatiques pour cette file externe.",
+            "nl": "Tijd tussen automatische pogingen voor deze externe wachtrij.",
+            "de": "Zeit zwischen automatischen Wiederholungen für diese externe Warteschlange."
+          }
+        }
+      ],
+      "id": "queue"
     }
   ],
   "widgets": {
@@ -1432,6 +1820,19 @@
       "uiComponent": null,
       "icon": "/assets/icons/frameo-resolution.svg"
     },
+    "frameo_retry": {
+      "type": "boolean",
+      "title": {
+        "en": "Retry now",
+        "fr": "Réessayer maintenant",
+        "nl": "Nu opnieuw proberen",
+        "de": "Jetzt erneut versuchen"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "icon": "/assets/icons/frameo-refresh.svg"
+    },
     "frameo_screen_resolution": {
       "type": "string",
       "title": {
@@ -1505,6 +1906,22 @@
       "step": 1,
       "decimals": 0,
       "icon": "/assets/icons/frameo-media-count.svg"
+    },
+    "measure_frameo_pending": {
+      "type": "number",
+      "title": {
+        "en": "Pending photos",
+        "fr": "Photos en attente",
+        "nl": "Wachtende foto’s",
+        "de": "Wartende Fotos"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "min": 0,
+      "step": 1,
+      "decimals": 0,
+      "icon": "/assets/icons/frameo-wait.svg"
     },
     "measure_frameo_photos": {
       "type": "number",

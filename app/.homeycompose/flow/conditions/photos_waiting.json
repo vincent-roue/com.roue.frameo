@@ -1,0 +1,15 @@
+{
+  "title": {
+    "en": "There !{{are|are no}} pending photos",
+    "fr": "Il !{{y a des|n’y a pas de}} photos en attente",
+    "nl": "Er !{{zijn|zijn geen}} wachtende foto’s",
+    "de": "Es gibt !{{wartende|keine wartenden}} Fotos"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=frameo"
+    }
+  ]
+}

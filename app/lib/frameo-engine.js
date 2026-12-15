@@ -356,6 +356,7 @@ class FrameoEngine {
       const expected = this.#ensurePeer(peer);
       const result = publicFrame(await this.#request('info', { peer: expected,
         name: cleanText(name), network: this.#network(network) }, innerSignal));
+      if (result.peer !== expected) throw new FrameoError('FRAME_UNKNOWN');
       if (result.mayView !== true) this.invalidateMediaIndex(expected);
       return result;
     }, signal);
@@ -513,6 +514,7 @@ class FrameoEngine {
     return value;
   }
   #sendResult(result, peer) {
+    if (result?.peer !== peer) throw new FrameoError('SEND_UNVERIFIED');
     if (!result || result.confirmed !== true || !/^-?\d{1,20}$/.test(String(result.mediaId)) ||
       !Number.isInteger(result.bytes) || result.bytes <= 0 || result.bytes > this.#maxBytes) throw new FrameoError('ENGINE_NOT_READY');
     return { peer, mediaId: String(result.mediaId), bytes: result.bytes, confirmed: true,

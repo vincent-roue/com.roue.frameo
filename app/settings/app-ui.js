@@ -38,6 +38,43 @@
       throw Error('IMAGE_INVALID');
     return mime;
   }
+  // Use only the device's decoder. Neither originals nor metadata go to a conversion service.
+  async function convertHeic(file, window, document) {
+    if (!Number.isSafeInteger(file.size) || file.size > MAX_BYTES) throw Error('IMAGE_TOO_LARGE');
+    let bitmap, image, url, canvas;
+    try {
+      if (typeof window.createImageBitmap === 'function')
+        try { bitmap = await window.createImageBitmap(file); } catch { /* Safari image fallback */ }
+      if (!bitmap) {
+        image = new window.Image();
+        url = window.URL.createObjectURL(file);
+        await new Promise((resolve, reject) => {
+          image.onload = resolve;
+          image.onerror = reject;
+          image.src = url;
+        });
+        bitmap = image;
+      }
+      const width = bitmap.naturalWidth || bitmap.width, height = bitmap.naturalHeight || bitmap.height;
+      if (!(width > 0 && height > 0) || width * height > 50000000) throw Error('HEIC');
+      const scale = Math.min(1, 3200 / Math.max(width, height));
+      canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (!jpeg || jpeg.type !== 'image/jpeg') throw Error('HEIC');
+      return Object.assign(jpeg, { name: (file.name || 'photo').replace(/\.hei[cf]$/i, '') + '.jpg' });
+    } catch { throw Error('HEIC'); }
+    finally {
+      bitmap?.close?.();
+      if (url) window.URL.revokeObjectURL(url);
+      if (canvas) canvas.width = canvas.height = 0;
+    }
+  }
   async function imageDimensions(file) {
     const bytes = new Uint8Array(await file.slice(0, 256 * 1024).arrayBuffer());
     if (bytes.length >= 24 && bytes[0] === 137 && bytes[1] === 80) {
@@ -124,6 +161,7 @@
       'send-form',
       'send-target',
       'send-target-hint',
+      'recipients', 'recipient-list', 'url-hint',
       'send-files',
       'send-selection',
       'send-empty',
@@ -153,9 +191,13 @@
       'group-save',
       'group-new',
       'group-remove-panel',
+      'group-remove-title', 'group-remove-members',
       'group-remove-confirm',
       'group-remove-cancel',
       'activity-list',
+      'activity-open',
+      'activity-filter', 'activity-status', 'activity-capacity',
+      'activity-clear-review', 'activity-clear-confirm', 'activity-clear-cancel',
       'activity-empty',
       'activity-refresh',
       'activity-clear',
@@ -165,6 +207,7 @@
       'diagnostic-error',
       'diagnostic-preview',
       'diagnostic-summary',
+      'diagnostic-frames',
       'diagnostic-json',
       'diagnostic-download',
       'diagnostic-copy',
@@ -216,6 +259,7 @@
       diagnosticUrl = null,
       diagnosticTimer = null;
     const abortedUploads = new Set();
+    let activitySeq = 0, activityJobs = [], actionPending = false;
     const listeners = [],
       pending = new Set(),
       urls = new Set();
@@ -294,6 +338,8 @@
       if (/PERMISSION|ACCESS/.test(code)) return t('reason_permission');
       if (/BUSY|QUEUE_FULL/.test(code)) return t('reason_busy');
       if (/GROUP_EMPTY/.test(code)) return t('reason_group_empty');
+      if (/GROUP_DUPLICATE|GROUP_NAME_TAKEN/.test(code)) return t('group_duplicate');
+      if (code === 'TARGETS_CHANGED') return t('targets_changed');
       if (/TIMEOUT|FRAME_UNAVAILABLE/.test(code)) return t('reason_offline');
       if (/ABORTED/.test(code)) return t('reason_aborted');
       return t('reason_unknown');
@@ -334,6 +380,17 @@
       if (type === 'group' && groups.some((group) => group.id === id)) return { groupId: id };
       return null;
     }
+    function members(target) {
+      if (target?.frameId) return [target.frameId];
+      return groups.find(group => group.id === target?.groupId)?.frameIds || [];
+    }
+    function frameLabel(id) {
+      const item = frames.find(frame => frame.id === id);
+      if (!item) return t('target_unknown');
+      const label = clean(item.name);
+      const sameName = frames.filter(frame => clean(frame.name) === label);
+      return sameName.length > 1 ? label + ' · ' + (sameName.indexOf(item) + 1) : label;
+    }
     function controls() {
       const locked = sending || preparing;
       for (const id of [
@@ -358,6 +415,14 @@
       );
       el['send-keep-open'].hidden = !sending;
       message('send-target-hint', empty ? t('target_empty') : '');
+      const recipientIds = members(target);
+      el.recipients.hidden = !recipientIds.length;
+      el['recipient-list'].replaceChildren(...recipientIds.map(id => node('li', '', frameLabel(id))));
+      const missing = recipientIds.some(id => !frames.some(frame => frame.id === id));
+      if (missing) {
+        el['send-submit'].disabled = true;
+        message('send-target-hint', t('target_unknown'));
+      }
     }
     function renderTargets() {
       const previous = el['send-target'].value;
@@ -376,8 +441,10 @@
           const option = node(
             'option',
             '',
-            clean(item.name) +
-              (type === 'group' ? ' · ' + t('targets_count', { count: item.frameIds.length }) : ''),
+            type === 'frame' ? frameLabel(item.id) : clean(item.name) + ' · ' +
+              t('targets_count', { count: item.frameIds.length }) +
+              (groups.some(g => g !== item && clean(g.name) === clean(item.name)) ?
+                ' · ' + item.frameIds.map(frameLabel).join(', ') : ''),
           );
           option.value = type + ':' + item.id;
           option.disabled = type === 'group' && !item.frameIds.length;
@@ -411,6 +478,8 @@
       function paint() {
         const [x, y] = item.center || [0.5, 0.5];
         marker.setAttribute('style', 'left:' + x * 100 + '%;top:' + y * 100 + '%');
+        target.setAttribute('aria-label', t('focus_edit') + ' · ' + item.name + ' · ' +
+          t('focus_position', {x:Math.round(x * 100), y:Math.round(y * 100)}));
         reset.disabled = !item.center;
       }
       function move(x, y) {
@@ -464,6 +533,7 @@
             item.file ? (item.file.size / 1024 / 1024).toFixed(1) + ' MiB' : t('item_url'),
           ),
         );
+        if (item.converted) detail.append(node('p', 'quiet', t('converted')));
         const actions = node('div', 'selection-actions');
         for (const [sign, key, offset] of [
           ['↑', 'move_up', -1],
@@ -503,19 +573,22 @@
       controls();
       const errors = [];
       try {
-        for (const file of Array.from(files || [])) {
+        for (let file of Array.from(files || [])) {
           if (destroyed) break;
           if (queue.length >= MAX_ITEMS) {
             errors.push(t('max_items'));
             break;
           }
           try {
+            const converted = /heic|heif/i.test(file.type || '') || /\.hei[cf]$/i.test(file.name || '');
+            if (converted) file = await convertHeic(file, window, document);
             const mime = await validateFile(file);
             if (destroyed) break;
             const item = {
               id: ++nextId,
               file,
               mime,
+              converted,
               name: clean(file.name) || t('item_image', { index: queue.length + 1 }),
               thumb: null,
             };
@@ -617,7 +690,7 @@
             new Date(job.createdAt),
           );
         } catch {}
-        card.append(node('span', 'quiet', date));
+        card.append(node('span', 'quiet', date + ' · ' + t(job.initiator === 'flow' ? 'source_flow' : 'source_manual')));
       }
       const rows = node('ul', 'result-rows');
       for (const result of Array.isArray(job.results) ? job.results : []) {
@@ -625,6 +698,37 @@
           badge = node('span', 'result-badge', statusText(result.status));
         badge.dataset.state = result.status;
         row.append(node('strong', '', clean(result.name)), badge);
+        if (result.status === 'waiting' && result.frameId && job.id && container === el['activity-list']) {
+          for (const [key, date] of [['retry_date', result.nextRetryAt], ['wait_expiry', job.expiresAt]]) {
+            if (Number.isFinite(Date.parse(date))) row.append(node('span', 'result-reason',
+              t(key, { date: new Intl.DateTimeFormat(lang, { dateStyle:'short', timeStyle:'short' }).format(new Date(date)) })));
+          }
+          const actions = node('div', 'editor-actions');
+          const review = node('div', 'notice');
+          review.hidden = true;
+          function ask(retry) {
+            if (actionPending) return;
+            const cancel = button(t('group_cancel'), () => { review.hidden = true; actions.hidden = false; });
+            const apply = button(t('activity_apply'), async () => {
+              if (destroyed || actionPending || !activityJobs.includes(job) || review.hidden) return;
+              actionPending = true;
+              apply.disabled = cancel.disabled = true;
+              try {
+                const resultValue = retry
+                  ? await api('POST', '/transfers/retry', { frameId: result.frameId })
+                  : await api('POST', '/transfers/cancel', { jobId: job.id, frameId: result.frameId });
+                const count = retry ? resultValue?.scheduled : resultValue?.cancelled;
+                if (!Number.isSafeInteger(count)) throw Error('INVALID_RESPONSE');
+                message('activity-status', t('action_result', {count}));
+              } catch { message('activity-status', t('action_unknown')); }
+              finally { actionPending = false; await loadActivity(); }
+            });
+            review.replaceChildren(node('p', '', t(retry ? 'activity_wait_review' : 'activity_cancel_review', { name: clean(result.name) })), cancel, apply);
+            actions.hidden = true; review.hidden = false; cancel.focus();
+          }
+          actions.append(button(t('retry_frame'), () => ask(true)), button(t('cancel_one'), () => ask(false)));
+          row.append(actions, review);
+        }
         if (result.status === 'failed' || result.status === 'uncertain')
           row.append(
             node(
@@ -733,7 +837,7 @@
       event?.preventDefault();
       if (sending || preparing || destroyed) return;
       const target = selectedTarget();
-      if (!target || !queue.length) {
+      if (!target || !queue.length || !members(target).length || members(target).some(id => !frames.some(frame => frame.id === id))) {
         message('send-error', t('send_none'));
         return;
       }
@@ -746,10 +850,13 @@
       el['send-progress-title'].textContent = t('send_active');
       el['send-results'].replaceChildren();
       const selection = [...queue],
+        expected = [...members(target)],
         caption = el['send-caption'].value || '',
         fit = el['send-fit'].checked === true,
         defer = el['send-defer'].checked === true;
-      el['send-defer'].checked = false;
+      const totals = { ok:0, failed:0, waiting:0, uncertain:0, total:0 };
+      el['send-progress-text'].textContent = '';
+      el['activity-open'].hidden = true;
       let batchId,
         uncertain = false,
         waiting = false,
@@ -762,6 +869,12 @@
         const started = await api('POST', '/transfers/start', target);
         if (typeof started?.batchId !== 'string') throw Error('JOB_UNVERIFIED');
         batchId = started.batchId;
+        const actual = started.targets?.map(value => value.frameId);
+        if (!actual || !expected.length || expected.length !== actual.length || !expected.every(id => actual.includes(id))) {
+          el['send-target'].value = '';
+          await metadata().catch(() => message('app-error', t('metadata_error')));
+          throw Error('TARGETS_CHANGED');
+        }
         for (let index = 0; index < selection.length && !stop && !destroyed; index++) {
           const item = selection[index];
           el['send-progress-title'].textContent = t('progress', {
@@ -809,7 +922,7 @@
               caption,
               fit,
               ...(!fit && item.center ? { center: item.center } : {}),
-              ...(defer ? { defer } : {}),
+              defer,
             });
           else
             accepted = await api('POST', '/transfers/manual', {
@@ -817,17 +930,24 @@
               url: item.url,
               caption,
               fit,
-              ...(defer ? { defer } : {}),
+              defer,
             });
           if (typeof accepted?.jobId !== 'string') throw Error('JOB_UNVERIFIED');
           const job = await waitJob(accepted.jobId);
           activeJob = false;
           if (destroyed) break;
           renderJob(job, el['send-results'], t('item_image', { index: index + 1 }));
+          for (const result of job.results || []) {
+            totals.total++;
+            if (result.status === 'succeeded') totals.ok++;
+            else if (result.status === 'failed') totals.failed++;
+            else if (result.status === 'waiting') totals.waiting++;
+            else totals.uncertain++;
+          }
           if (job.status === 'waiting') waiting = true;
           done++;
           el['send-meter'].value = done;
-          if (job.status === 'uncertain' || job.summary?.uncertain > 0) {
+          if (job.status === 'uncertain' || job.summary?.uncertain > 0 || totals.uncertain > 0) {
             uncertain = true;
             stop = true;
           }
@@ -839,7 +959,7 @@
               : uncertain
                 ? 'send_uncertain'
                 : stop
-                  ? 'send_stopping'
+                  ? 'send_stopped'
                   : waiting
                     ? 'send_deferred'
                     : 'send_done',
@@ -847,6 +967,11 @@
       } catch (error) {
         if (!destroyed) {
           uncertain = activeJob;
+          if (uncertain) {
+            totals.total += expected.length;
+            totals.uncertain += expected.length;
+          }
+          el['send-progress-title'].textContent = t(uncertain ? 'send_uncertain' : 'send_stopped');
           message(
             'send-error',
             t(uncertain ? 'send_uncertain' : 'send_failed') +
@@ -861,6 +986,9 @@
           } catch {}
         sending = false;
         if (!destroyed) {
+          el['send-progress-text'].textContent = totals.total ? t('send_summary', totals) : '';
+          el['activity-open'].hidden = !totals.total;
+          if (!queue.length) resetSelection();
           controls();
           renderQueue();
           el['send-keep-open'].hidden = true;
@@ -869,7 +997,17 @@
         }
       }
     }
+    function resetSelection() {
+      el['send-caption'].value = el['send-url'].value = el['send-target'].value = '';
+      el['send-defer'].checked = true;
+      el['send-fit'].checked = false;
+    }
+    function clearGroupReview() {
+      removeGroup = null;
+      el['group-remove-panel'].hidden = true;
+    }
     function renderGroups() {
+      clearGroupReview();
       el['group-list'].replaceChildren();
       for (const group of groups) {
         const card = node('article', 'group-card');
@@ -879,17 +1017,20 @@
             'p',
             'quiet',
             group.frameIds.length
-              ? t('targets_count', { count: group.frameIds.length })
+              ? group.frameIds.map(frameLabel).join(' · ')
               : t('group_empty'),
           ),
         );
         const actions = node('div', 'editor-actions');
         actions.append(
-          button(t('group_edit'), () => editGroup(group)),
+          button(t('group_edit'), () => { if (!groupBusy) { editGroup(group); el['group-name'].focus(); } }),
           button(t('group_remove'), () => {
             if (sending || groupBusy) return;
             removeGroup = group.id;
+            el['group-remove-title'].textContent = t('group_remove_title', { name: clean(group.name) });
+            el['group-remove-members'].textContent = group.frameIds.map(frameLabel).join(' · ');
             el['group-remove-panel'].hidden = false;
+            el['group-remove-cancel'].focus();
           }),
         );
         card.append(actions);
@@ -897,6 +1038,7 @@
       }
     }
     function editGroup(group) {
+      clearGroupReview();
       editingGroup = group?.id || null;
       el['group-editor-title'].textContent = t(editingGroup ? 'group_edit' : 'group_new');
       el['group-name'].value = group?.name || '';
@@ -908,7 +1050,7 @@
         input.type = 'checkbox';
         input.value = frame.id;
         input.checked = group?.frameIds.includes(frame.id) || false;
-        label.append(input, node('span', '', clean(frame.name)));
+        label.append(input, node('span', '', frameLabel(frame.id)));
         el['group-members'].append(label);
       }
       message('group-error', '');
@@ -918,6 +1060,12 @@
       event?.preventDefault();
       if (groupBusy || destroyed) return;
       const name = el['group-name'].value.trim();
+      clearGroupReview();
+      const canonical = value => clean(value).normalize('NFKC').replace(/\s+/g,' ').toLowerCase();
+      if (groups.some(group => group.id !== editingGroup && canonical(group.name) === canonical(name))) {
+        message('group-error', t('group_duplicate'));
+        return;
+      }
       if (!name || Array.from(name).length > 80) {
         message('group-error', reason({ code: 'GROUP_INVALID' }));
         return;
@@ -967,27 +1115,49 @@
     }
     async function loadGroups() {
       const value = await api('GET', '/groups');
+      const previous = selectedTarget();
+      const priorMembers = members(previous);
       groups = Array.isArray(value?.groups)
         ? value.groups
             .filter((group) => typeof group.id === 'string' && Array.isArray(group.frameIds))
             .slice(0, 64)
             .map((group) => ({ ...group, frameIds: [...new Set(group.frameIds)] }))
         : [];
+      if (previous?.groupId) {
+        const newMembers = members(previous);
+        if (newMembers.length !== priorMembers.length || newMembers.some(id => !priorMembers.includes(id))) {
+          el['send-target'].value = '';
+          if (queue.length) message('send-error',t('targets_changed'));
+        }
+      }
       renderGroups();
       renderTargets();
     }
+    function drawHistory() {
+      const filter = el['activity-filter'].value;
+      const jobs = activityJobs.filter(job => filter === 'attention'
+        ? job.results?.some(r => ['failed','uncertain'].includes(r.status)) || ['partial','failed','uncertain'].includes(job.status)
+        : filter === 'waiting' ? ['running','waiting','queued'].includes(job.status) : true);
+      el['activity-list'].replaceChildren();
+      el['activity-empty'].hidden = jobs.length > 0;
+      el['activity-empty'].textContent = t(activityJobs.length ? 'activity_empty_filter' : 'activity_empty');
+      for (const job of jobs) renderJob(job, el['activity-list']);
+    }
     async function loadActivity() {
       if (destroyed) return;
+      const seq = ++activitySeq;
       try {
         const value = await api('GET', '/transfers/history');
-        if (destroyed) return;
-        const jobs = Array.isArray(value?.jobs) ? value.jobs.slice(0, 50) : [];
-        el['activity-list'].replaceChildren();
-        el['activity-empty'].hidden = jobs.length > 0;
-        for (const job of jobs) renderJob(job, el['activity-list']);
+        if (destroyed || seq !== activitySeq) return;
+        activityJobs = Array.isArray(value?.jobs) ? value.jobs.slice(0, 50) : [];
+        const d = value?.deferred;
+        const size = n => new Intl.NumberFormat(lang,{maximumFractionDigits:1}).format(n / 1048576);
+        message('activity-capacity', d?.cleanupFailed ? t('capacity_error') : d ?
+          t('capacity', { jobs:d.jobs, max:d.maxJobs, used:size(d.bytes), limit:size(d.maxBytes) }) : '');
+        drawHistory();
         message('activity-error', '');
       } catch (error) {
-        if (!destroyed) message('activity-error', t('metadata_error'));
+        if (!destroyed && seq === activitySeq) message('activity-error', t('metadata_error'));
       }
     }
     function revokeDiagnosticUrl() {
@@ -1002,6 +1172,7 @@
       diagnosticAt = '';
       el['diagnostic-json'].value = '';
       el['diagnostic-summary'].textContent = '';
+      el['diagnostic-frames'].replaceChildren();
       el['diagnostic-preview'].hidden = true;
     }
     async function loadDiagnostic() {
@@ -1025,6 +1196,25 @@
             value.report.counts.frames === null ? '—' : number.format(value.report.counts.frames),
           size: number.format(Math.ceil(text.length / 1024)),
         });
+        // Show only the strict browser-validated snapshot, with anonymous numbers.
+        const cards = JSON.parse(text).frames.map(frame => {
+          const card = node('article','inventory-card');
+          const time = stamp => stamp ? date.format(new Date(stamp)) : '—';
+          const route = frame.lastSuccessfulRoute === 'unknown' ? '—' : t('diag_' + frame.lastSuccessfulRoute);
+          const available = frame.available == null ? '—' : t(frame.available ? 'diag_available' : 'diag_unavailable');
+          const next = frame.automaticRefresh.enabled === false ? t('diag_disabled') :
+            frame.automaticRefresh.running ? t('running') : time(frame.automaticRefresh.nextCheckAt);
+          card.append(
+            node('h3','',t('diag_frame',{n:frame.frame})),
+            node('p','',t('diag_state') + ' · ' + available + ' · ' + (frame.currentErrorCode || t('diag_no_error'))),
+            node('p','quiet',t('diag_route') + ' · ' + time(frame.lastSuccessfulCheckAt) + ' · ' + route),
+            node('p','quiet',t('diag_next') + ' · ' + next),
+          );
+          if (frame.pendingCount !== null && frame.retryMinutes !== null)
+            card.append(node('p','quiet',t('diag_waiting',{count:frame.pendingCount,minutes:frame.retryMinutes})));
+          return card;
+        });
+        el['diagnostic-frames'].replaceChildren(...cards);
         el['diagnostic-json'].value = text;
         el['diagnostic-preview'].hidden = false;
         message('diagnostic-status', t('diagnostic_ready'));
@@ -1099,6 +1289,8 @@
     }
     function switchTab(tab) {
       if (destroyed || !tabs.includes(tab)) return;
+      clearGroupReview();
+      el['activity-clear-review'].hidden = true;
       activeTab = tab;
       for (const name of tabs) {
         const button = document.getElementById('tab-' + name);
@@ -1137,6 +1329,9 @@
     async function init() {
       if (initialized || destroyed) return;
       initialized = true;
+      el['send-defer'].checked = true;
+      el['send-url'].setAttribute('aria-label', t('url_label'));
+      el['send-meter'].setAttribute('aria-label', t('send_active'));
       document.documentElement.lang = lang;
       document.querySelectorAll('[data-app-i18n]').forEach((value) => {
         value.textContent = t(value.dataset.appI18n);
@@ -1160,6 +1355,7 @@
       }
       listen(el['send-files'], 'change', () => addFiles(el['send-files'].files));
       listen(el['send-add-url'], 'click', addUrl);
+      listen(el['send-url'], 'keydown', event => { if (event.key === 'Enter') { event.preventDefault(); addUrl(); } });
       listen(el['send-target'], 'change', controls);
       listen(el['send-fit'], 'change', renderQueue);
       listen(el['send-form'], 'submit', sendSelection);
@@ -1167,6 +1363,7 @@
         if (sending || preparing) return;
         queue.forEach(release);
         queue = [];
+        resetSelection();
         renderQueue();
       });
       listen(el['send-stop'], 'click', () => {
@@ -1180,6 +1377,7 @@
         el['send-progress-text'].textContent = t('send_stopping');
       });
       listen(el['group-form'], 'submit', saveGroup);
+      listen(el['group-form'], 'input', clearGroupReview);
       listen(el['group-new'], 'click', () => editGroup(null));
       listen(el['group-remove-confirm'], 'click', deleteGroup);
       listen(el['group-remove-cancel'], 'click', () => {
@@ -1187,19 +1385,47 @@
         el['group-remove-panel'].hidden = true;
       });
       listen(el['activity-refresh'], 'click', loadActivity);
+      listen(el['activity-open'], 'click', () => {
+        switchTab('activity');
+        document.getElementById('tab-activity').focus();
+      });
+      listen(el['activity-filter'], 'change', drawHistory);
       listen(el['diagnostic-load'], 'click', loadDiagnostic);
       listen(el['diagnostic-download'], 'click', downloadDiagnostic);
       listen(el['diagnostic-copy'], 'click', copyDiagnostic);
-      listen(el['activity-clear'], 'click', async () => {
+      listen(el['activity-clear'], 'click', () => {
+        el['activity-clear-review'].hidden = false;
+        el['activity-clear-cancel'].focus();
+      });
+      listen(el['activity-clear-cancel'], 'click', () => { el['activity-clear-review'].hidden = true; });
+      listen(el['activity-clear-confirm'], 'click', async () => {
+        if (el['activity-clear-review'].hidden || actionPending) return;
+        el['activity-clear-review'].hidden = true;
+        actionPending = true;
         try {
           await api('POST', '/transfers/clear', {});
           await loadActivity();
         } catch {
           message('activity-error', t('metadata_error'));
-        }
+        } finally { actionPending = false; }
       });
       listen(window, 'beforeunload', beforeUnload);
-      listen(window, 'pagehide', destroy);
+      listen(window, 'pagehide', event => {
+        if (!event.persisted) { destroy(); return; }
+        clearGroupReview();
+        el['activity-clear-review'].hidden = true;
+        if (sending) {
+          stop = true;
+          abortUpload();
+          message('app-error', t('send_stale'));
+        }
+      });
+      listen(window, 'pageshow', event => {
+        if (event.persisted && !destroyed) {
+          if (sending) message('app-error', t('send_stale'));
+          if (activeTab === 'activity') void loadActivity();
+        }
+      });
       switchTab('send');
       renderQueue();
       try {

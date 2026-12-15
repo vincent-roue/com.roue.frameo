@@ -1,0 +1,56 @@
+{
+  "name": {
+    "en": "External queue",
+    "fr": "File externe",
+    "nl": "Externe wachtrij",
+    "de": "Externe Warteschlange"
+  },
+  "class": "other",
+  "images": {
+    "small": "/drivers/queue/assets/images/small.png",
+    "large": "/drivers/queue/assets/images/large.png"
+  },
+  "capabilities": ["measure_frameo_pending", "frameo_frame_status", "frameo_retry"],
+  "capabilitiesOptions": {
+    "frameo_frame_status": {
+      "title": {
+        "en": "Delivery service",
+        "fr": "Service d’envoi",
+        "nl": "Verzendservice",
+        "de": "Versanddienst"
+      },
+      "preventInsights": true
+    }
+  },
+  "pair": [
+    {
+      "id": "list_devices",
+      "template": "list_devices",
+      "navigation": { "next": "add_devices" }
+    },
+    { "id": "add_devices", "template": "add_devices" }
+  ],
+  "settings": [
+    {
+      "type": "number",
+      "id": "retry_minutes",
+      "label": {
+        "en": "Retry interval",
+        "fr": "Délai entre deux tentatives",
+        "nl": "Opnieuw proberen na",
+        "de": "Wiederholungsintervall"
+      },
+      "min": 1,
+      "max": 1440,
+      "step": 1,
+      "value": 120,
+      "units": { "en": "min", "fr": "min", "nl": "min", "de": "Min." },
+      "hint": {
+        "en": "Time between automatic retries for this external queue.",
+        "fr": "Intervalle entre les tentatives automatiques pour cette file externe.",
+        "nl": "Tijd tussen automatische pogingen voor deze externe wachtrij.",
+        "de": "Zeit zwischen automatischen Wiederholungen für diese externe Warteschlange."
+      }
+    }
+  ]
+}

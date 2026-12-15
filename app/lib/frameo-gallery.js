@@ -48,14 +48,20 @@ class FrameoGallery {
   }
   async safe(task) { try { return await task(); } catch (error) { throw this.fail(error?.code); } }
   frame(device) {
-    const status = device.publicStatus();
+    const status = device.publicStatus(), mode = device.accessMode();
+    const mayView = ['view','manage'].includes(mode) && status.info?.mayView === true;
+    const counts = mayView && status.inventory?.counts;
+    const inventory = counts ? { total: counts.total, photos: counts.photos, videos: counts.videos,
+      visible: counts.visibilityUnknown === 0 ? counts.visible : null, hidden: counts.visibilityUnknown === 0 ? counts.hidden : null,
+      at: status.inventory.checkedAt } : null;
     return { id: device.getData().id, name: device.getName(), senderName: device.getSetting('sender_name') || 'Homey',
-      mode: device.accessMode(), mayView: status.info?.mayView === true, mayManage: status.info?.mayManage === true };
+      mode, mayView, mayManage: mode === 'manage' && mayView && status.info?.mayManage === true,
+      inventory, pendingCount: status.pendingCount || 0, retryMinutes: status.retryMinutes || 120, available: status.available ?? !status.error };
   }
   frames() { return { frames: this.app.getDevices().map(device => this.frame(device)) }; }
   device(id) {
     const device = this.app.getDevice(id);
-    if (device.accessMode() !== 'manage') throw this.fail('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(device.accessMode())) throw this.fail('ACCESS_MODE_SEND');
     return device;
   }
   async ready() {
@@ -67,7 +73,7 @@ class FrameoGallery {
   ensureReadable(device, id) {
     if (this.closed || this.app.stopping) throw this.fail('ABORTED');
     if (device.stopped || this.app.getDevice(id) !== device) throw this.fail('FRAME_UNAVAILABLE');
-    if (device.accessMode() !== 'manage') throw this.fail('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(device.accessMode())) throw this.fail('ACCESS_MODE_SEND');
     if (device.lastInfo?.mayView !== true) throw this.fail('PERMISSION_REQUIRED');
   }
   epoch(id) { return this.epochs.get(id) || 0; }
@@ -80,7 +86,7 @@ class FrameoGallery {
   }
   async setMode({ id, mode }) {
     return this.safe(async () => {
-      if (!['send', 'manage'].includes(mode)) throw this.fail('GALLERY_INVALID_REQUEST');
+      if (!['send', 'view', 'manage'].includes(mode)) throw this.fail('GALLERY_INVALID_REQUEST');
       const device = this.app.getDevice(id);
       await device.setAccessMode(mode); this.changed(id);
       return { mode, frame: this.frame(device) };
@@ -107,6 +113,8 @@ class FrameoGallery {
     return this.safe(async () => {
       const { id, cursor, limit = 24 } = input;
       const options = listOptions(input);
+      const page = input.requestPage ?? 0;
+      if (!Number.isSafeInteger(page) || page < 0 || (cursor && input.requestPage != null)) throw this.fail('GALLERY_INVALID_REQUEST');
       if (!options || !Number.isInteger(limit) || limit < 1 || limit > 24) throw this.fail('GALLERY_INVALID_REQUEST');
       await this.ready(); const device = this.device(id);
       if (this.deleting.has(id)) throw this.fail('BUSY');
@@ -135,10 +143,12 @@ class FrameoGallery {
         this.snapshots.delete(id);
         while (this.snapshots.size >= 2) this.snapshots.delete(this.snapshots.keys().next().value);
         this.snapshots.set(id, snapshot);
+        offset = Math.min(page, Math.max(0, Math.ceil(snapshot.items.length / limit) - 1)) * limit;
       }
       this.ensureReadable(device, id);
       const next = offset + limit;
       return { items: snapshot.items.slice(offset, next), total: snapshot.items.length,
+        pageIndex: Math.floor(offset / limit), previousCursor: offset ? snapshot.revision + ':' + Math.max(0, offset - limit) : null,
         revision: snapshot.revision, nextCursor: next < snapshot.items.length ? snapshot.revision + ':' + next : null };
     });
   }
@@ -163,7 +173,7 @@ class FrameoGallery {
   displaySelection(device, id, mediaId, revision) {
     if (typeof revision !== 'string') throw this.fail('GALLERY_INVALID_REQUEST');
     this.ensureReadable(device, id);
-    if (device.lastInfo?.mayManage !== true) throw this.fail('PERMISSION_REQUIRED');
+    if (device.accessMode() !== 'manage' || device.lastInfo?.mayManage !== true) throw this.fail('PERMISSION_REQUIRED');
     const item = this.snapshot(id, revision).items.find(item => item.id === mediaId);
     if (!item) throw this.fail('MEDIA_NOT_FOUND');
     if (item.type !== 'photo') throw this.fail('MEDIA_TYPE_UNSUPPORTED');
@@ -188,6 +198,7 @@ class FrameoGallery {
       const device = this.device(id);
       if (device.stopped) throw this.fail('FRAME_UNAVAILABLE');
       if (this.deleting.has(id)) throw this.fail('BUSY');
+      if (device.accessMode() !== 'manage') throw this.fail('PERMISSION_REQUIRED');
       if (revision !== undefined) this.displaySelection(device, id, mediaId, revision);
       this.deleting.add(id);
       try {
@@ -213,6 +224,7 @@ class FrameoGallery {
         throw this.fail('GALLERY_INVALID_REQUEST');
       }
       await this.ready(); const device = this.device(id);
+      if (device.accessMode() !== 'manage') throw this.fail('PERMISSION_REQUIRED');
       const attempts = kind === 'delete' ? this.deleteAttempts : this.visibilityAttempts;
       const uncertain = kind === 'delete' ? 'DELETE_UNVERIFIED' : 'VISIBILITY_UNVERIFIED';
       const key = id + ':' + revision + ':' + mediaId + (kind === 'visibility' ? ':' + visible : '');
@@ -229,10 +241,12 @@ class FrameoGallery {
       let attempted = false;
       try {
         await device.refreshInfo(); this.ensureReadable(device, id);
-        if (device.lastInfo?.mayManage !== true) throw this.fail('PERMISSION_REQUIRED');
+        if (device.accessMode() !== 'manage' || device.lastInfo?.mayManage !== true) throw this.fail('PERMISSION_REQUIRED');
         if (this.snapshot(id, revision) !== snapshot) throw this.fail('GALLERY_STALE');
         this.changed(id);
         await device.preview?.invalidateMedia?.(mediaId);
+        this.ensureReadable(device, id);
+        if (device.accessMode() !== 'manage' || device.lastInfo?.mayManage !== true) throw this.fail('PERMISSION_REQUIRED');
         while (attempts.size >= 64) attempts.delete(attempts.keys().next().value);
         attempts.set(key, { verified: false }); attempted = true;
         const native = kind === 'delete'

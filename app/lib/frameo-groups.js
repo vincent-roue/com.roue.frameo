@@ -51,6 +51,8 @@ class FrameoGroups {
       const index = id ? groups.findIndex(value => value.id === id) : -1;
       if (id && index < 0) throw coded('GROUP_NOT_FOUND');
       if (!id && groups.length >= 32) throw coded('GROUP_LIMIT');
+      const normalized = value => publicName(value).normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase();
+      if (groups.some(g => g.id !== id && normalized(g.name) === normalized(name))) throw coded('GROUP_DUPLICATE');
       const group = { id: id || randomUUID(), name: publicName(name), frameIds: peers };
       if (index < 0) groups.push(group); else groups[index] = group;
       return { group };

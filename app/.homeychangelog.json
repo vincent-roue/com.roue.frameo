@@ -1,4 +1,10 @@
 {
+  "0.15.0": {
+    "en": "Support updated frames, retry pending photos, view-only gallery, safer pairing and easier multi-frame management.",
+    "fr": "Compatibilité avec les cadres mis à jour, reprise des envois en attente, galerie en lecture seule, appairage et gestion de plusieurs cadres simplifiés.",
+    "nl": "Ondersteuning voor bijgewerkte lijsten, wachtende foto’s opnieuw verzenden, galerij met alleen-lezen en eenvoudiger koppelen en beheren.",
+    "de": "Aktualisierte Rahmen, erneuter Versand wartender Fotos, schreibgeschützte Galerie und einfachere Kopplung und Verwaltung."
+  },
   "0.14.1": {
     "en": "Added support for Linux AMD64 on Homey Self-Hosted Server and automatic engine selection. Updated widget previews and the photo frame image for the App Store.",
     "fr": "Ajout de la prise en charge Linux AMD64 pour Homey Self-Hosted Server et de la sélection automatique du moteur. Mise à jour des aperçus des widgets et de la photo du cadre pour la boutique.",

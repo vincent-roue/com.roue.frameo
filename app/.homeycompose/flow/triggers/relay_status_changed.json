@@ -1,0 +1,27 @@
+{
+  "title": {
+    "en": "Delivery service status changes",
+    "fr": "L’état du service d’envoi change",
+    "nl": "De status van de verzendservice verandert",
+    "de": "Status des Versanddienstes ändert sich"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=queue"
+    }
+  ],
+  "tokens": [
+    {
+      "type": "boolean",
+      "name": "ready",
+      "title": {
+        "en": "Connected",
+        "fr": "Connecté",
+        "nl": "Verbonden",
+        "de": "Verbunden"
+      }
+    }
+  ]
+}

@@ -101,7 +101,7 @@ class FrameoUploads {
       const image = { contentType: session.mime, getStream: async () => createReadStream(session.filename) };
       try {
         const result = await this.app.transfers.enqueueUploadedFile({ batchId: session.batchId, caption, fit,
-          ...(center === undefined ? {} : { center }), ...(defer === true ? { defer } : {}) }, image,
+          ...(center === undefined ? {} : { center }), ...(typeof defer === 'boolean' ? { defer } : {}) }, image,
           () => this.release(session));
         session.jobId = result.jobId; session.state = 'queued';
         this.remember(uploadId, result.jobId);

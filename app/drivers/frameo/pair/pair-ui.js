@@ -19,9 +19,11 @@
   var accessStatus = document.getElementById('access-status');
   var accessError = document.getElementById('access-error');
   var verifyButton = document.getElementById('access-verify');
+  var enableViewButton = document.getElementById('access-enable-view');
   var laterButton = document.getElementById('access-later');
   var backButton = document.getElementById('access-back');
   var pendingCandidate = null;
+  var pendingConfirmation = false;
   var pendingMode = 'send';
   var createdCandidate = null;
   var activeAccessState = null;
@@ -33,9 +35,9 @@
   if (!['fr', 'en', 'nl', 'de'].includes(language)) language = String(navigator.language || 'en').toLowerCase().split(/[-_]/)[0];
   if (!['fr', 'en', 'nl', 'de'].includes(language)) language = 'en';
   if (document.documentElement) document.documentElement.lang = language;
-  function selectedMode() { return modeManage.checked || modeView && modeView.checked ? 'manage' : 'send'; }
-  function needsManagement() { return modeManage.checked; }
-  function accessSatisfied(state) { return state.mayView && (!needsManagement() || state.mayManage); }
+  function selectedMode() { return modeManage.checked ? 'manage' : (modeView && modeView.checked ? 'view' : 'send'); }
+  function needsManagement() { return activeAccessState.mode === 'manage'; }
+  function accessSatisfied(state) { return state.mode !== 'send' && state.mayView && (!needsManagement() || state.mayManage); }
   document.querySelectorAll('[data-i18n]').forEach(function (element) { element.textContent = t(element.dataset.i18n); });
   Homey.setTitle(t(repair ? 'repair.title' : 'pair.title'));
   var mobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile) || /iPhone|iPad|iPod|Android|Mobile/i.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -49,7 +51,7 @@
     status: document.getElementById('scanner-status'), translate: t, parseCode: FrameoQr.parse,
     decode: function (image) { return jsQR(image.data, image.width, image.height, { inversionAttempts: 'attemptBoth' }); },
     onCode: function (code) {
-      if (busy || pendingCandidate || createdCandidate || activeAccessState || completed) return;
+      if (busy || pendingConfirmation || pendingCandidate || createdCandidate || activeAccessState || completed) return;
       codeInput.value = code.length === 10 ? code.match(/.{1,2}/g).join(' ') : code;
       codeInput.removeAttribute('aria-invalid'); errorBox.textContent = ''; status.textContent = t('qr.scanned');
       submit.focus();
@@ -57,12 +59,13 @@
   });
   function setBusy(value) {
     busy = value;
-    var locked = Boolean(pendingCandidate || createdCandidate);
+    var locked = Boolean(pendingConfirmation || pendingCandidate || createdCandidate);
     submit.disabled = value || Boolean(createdCandidate) || completed;
     codeInput.disabled = senderInput.disabled = modeSend.disabled = modeManage.disabled = value || locked || completed;
     if (modeView) modeView.disabled = value || locked || completed;
-    if (refreshButton) refreshButton.disabled = value || completed;
-    if (manageAccessButton) manageAccessButton.disabled = value || completed;
+    if (refreshButton) refreshButton.disabled = value || locked || completed;
+    if (manageAccessButton) manageAccessButton.disabled = value || locked || completed;
+    if (enableViewButton) enableViewButton.disabled = value || completed;
     verifyButton.disabled = laterButton.disabled = value || completed;
     if (backButton) backButton.disabled = value || completed;
     scanner.setDisabled(value || locked || Boolean(activeAccessState) || completed);
@@ -81,7 +84,7 @@
     return {
       peer: peer,
       senderName: value.senderName || settings.sender_name || fallback.senderName || senderInput.value.trim() || 'Homey',
-      mode: value.mode || settings.photo_access_mode || fallback.mode || 'manage',
+      mode: value.mode || settings.photo_access_mode || fallback.mode || 'send',
       mayView: value.mayView === true,
       mayManage: value.mayManage === true
     };
@@ -98,7 +101,10 @@
     accessError.textContent = '';
     if (typeof scanner.stop === 'function') scanner.stop();
     setBusy(false);
-    verifyButton.focus();
+    var offerView = enableViewButton && activeAccessState.mode === 'send';
+    if (enableViewButton) enableViewButton.hidden = !offerView;
+    verifyButton.hidden = Boolean(offerView);
+    (offerView ? enableViewButton : verifyButton).focus();
     if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
   codeInput.addEventListener('input', function () { codeInput.removeAttribute('aria-invalid'); errorBox.textContent = ''; status.textContent = ''; });
@@ -109,45 +115,66 @@
   form.addEventListener('submit', async function (event) {
     event.preventDefault();
     if (busy || completed || createdCandidate || activeAccessState) return;
-    var code, senderName = senderInput.value.trim(), mode = pendingCandidate ? pendingMode : selectedMode();
-    if (!pendingCandidate) {
+    var code, senderName = senderInput.value.trim(), mode = pendingCandidate || pendingConfirmation ? pendingMode : selectedMode();
+    if (!pendingCandidate && !pendingConfirmation) {
       try { code = FrameoQr.parse(codeInput.value); }
       catch (_) { errorBox.textContent = t('errors.code_invalid'); codeInput.setAttribute('aria-invalid', 'true'); codeInput.focus(); return; }
       if (!senderName || Array.from(senderName).length > 80 || /[\u0000-\u001f\u007f]/.test(senderName)) {
         errorBox.textContent = t('errors.sender_invalid'); senderInput.closest('details').open = true; senderInput.focus(); return;
       }
     }
-    setBusy(true); errorBox.textContent = ''; status.textContent = t(pendingCandidate ? 'pair.adding' : (repair ? 'repair.connecting' : 'pair.connecting'));
+    setBusy(true); errorBox.textContent = ''; status.textContent = t(pendingCandidate ? 'pair.adding' : (repair || pendingConfirmation ? 'repair.connecting' : 'pair.connecting'));
     try {
+      if (!pendingCandidate) {
+        var result = pendingConfirmation ? await Homey.emit('resume_pairing', {}) :
+          await Homey.emit('pair_frame', { code: code, senderName: senderName, mode: mode });
+        pendingMode = mode;
+        codeInput.value = '';
+        pendingConfirmation = Boolean(result && result.pendingConfirmation === true);
+        if (pendingConfirmation) {
+          status.textContent = t('pair.pending_confirmation');
+          submit.textContent = t('repair.refresh');
+          return;
+        }
+        if (!repair) pendingCandidate = result;
+      }
       if (repair) {
-        var repaired = await Homey.emit('pair_frame', { code: code, senderName: senderName, mode: mode });
-        codeInput.value = ''; status.textContent = t('repair.success');
-        if (mode === 'manage') {
+        var repaired = result;
+        status.textContent = t('repair.success');
+        if (mode !== 'send') {
           if (!repaired || (!repaired.peer && !(repaired.data && repaired.data.id))) repaired = await Homey.emit('get_access_state', {});
           showAccessGuide(repaired, { senderName: senderName, mode: mode });
           return;
         }
       } else {
-        if (!pendingCandidate) {
-          pendingCandidate = await Homey.emit('pair_frame', { code: code, senderName: senderName, mode: mode });
-          pendingMode = mode;
-          codeInput.value = '';
-        }
         status.textContent = t('pair.adding');
         await Homey.createDevice(pendingCandidate);
         createdCandidate = pendingCandidate;
         pendingCandidate = null;
         status.textContent = t('pair.success');
-        if (mode === 'manage') {
+        if (mode !== 'send') {
           showAccessGuide(createdCandidate, { senderName: senderName, mode: mode });
           return;
         }
       }
       finish();
     } catch (error) {
-      status.textContent = ''; errorBox.textContent = error && error.message || t('errors.pair_failed');
-      submit.textContent = t(pendingCandidate ? 'pair.retry_add' : (repair ? 'repair.submit' : 'pair.submit'));
-      if (!pendingCandidate && !createdCandidate) codeInput.focus();
+      status.textContent = pendingConfirmation ? t('pair.pending_confirmation') : '';
+      errorBox.textContent = error && error.message || t('errors.pair_failed');
+      submit.textContent = t(pendingConfirmation ? 'repair.refresh' : (pendingCandidate ? 'pair.retry_add' : (repair ? 'repair.submit' : 'pair.submit')));
+      if (!pendingConfirmation && !pendingCandidate && !createdCandidate) codeInput.focus();
+    } finally { setBusy(false); }
+  });
+  if (enableViewButton) enableViewButton.addEventListener('click', async function () {
+    if (busy || completed || !activeAccessState || activeAccessState.mode !== 'send') return;
+    setBusy(true); accessError.textContent = ''; accessStatus.textContent = t('access.verifying');
+    try {
+      var state = await Homey.emit('enable_view', { peer: activeAccessState.peer });
+      if (!state || state.peer !== activeAccessState.peer || state.mode === 'send') throw new Error(t('access.error'));
+      showAccessGuide(state, activeAccessState);
+    } catch (error) {
+      accessStatus.textContent = '';
+      accessError.textContent = error && error.message || t('access.error');
     } finally { setBusy(false); }
   });
   verifyButton.addEventListener('click', async function () {
@@ -182,20 +209,18 @@
     if (manageAccessButton) manageAccessButton.focus();
   });
   if (manageAccessButton) manageAccessButton.addEventListener('click', async function () {
-    if (busy || completed || activeAccessState) return;
+    if (busy || completed || pendingConfirmation || activeAccessState) return;
     setBusy(true); status.textContent = t('access.verifying'); errorBox.textContent = '';
     try {
-      var state = await Homey.emit('get_access_state', { mode: 'manage' });
-      modeManage.checked = true; modeSend.checked = false;
-      if (modeView) modeView.checked = false;
-      showAccessGuide(state, { mode: 'manage' });
+      var state = await Homey.emit('get_access_state', {});
+      showAccessGuide(state);
       status.textContent = '';
     } catch (error) {
       status.textContent = ''; errorBox.textContent = error && error.message || t('access.error');
     } finally { setBusy(false); }
   });
   if (refreshButton) refreshButton.addEventListener('click', async function () {
-    if (busy || completed || activeAccessState) return;
+    if (busy || completed || pendingConfirmation || activeAccessState) return;
     setBusy(true); status.textContent = t('repair.connecting'); errorBox.textContent = '';
     try { await Homey.emit('refresh_frame', {}); status.textContent = t('repair.success'); finish(); }
     catch (error) { status.textContent = ''; errorBox.textContent = error && error.message || t('errors.refresh_failed'); }
