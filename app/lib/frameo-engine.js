@@ -8,6 +8,7 @@ const { normalizeFrameInfo } = require('./frame-info');
 const { performance } = require('node:perf_hooks');
 const { MediaIndexCache } = require('./media-index-cache');
 const { EngineMetrics } = require('./engine-metrics');
+const { PairingDiagnostics } = require('./pairing-diagnostics');
 const { createPrivateDirectory, recoverPrivateDirectories } = require('./frameo-temp');
 
 const SETTINGS_KEY = 'frameo_config';
@@ -214,12 +215,13 @@ class FrameoEngine {
   #prepared = new Map();
   #mediaIndex;
   #metrics;
+  #pairing;
   #idle = Promise.resolve();
   #closing;
 
   constructor({ homey, binaryPath, runner = runEngineProcess, fetch: fetchImpl = globalThis.fetch,
     maxBytes = DEFAULT_MAX_BYTES, maxQueued = 8, queueWaitMs = 30000, downloadTimeoutMs = 30000, timeouts = {},
-    mediaIndexCache = new MediaIndexCache(), metrics = new EngineMetrics() } = {}) {
+    mediaIndexCache = new MediaIndexCache(), metrics = new EngineMetrics(), pairingLog } = {}) {
     if (!homey?.settings?.get || !homey?.settings?.set) throw new TypeError('Homey settings required');
     this.#homey = homey;
     const binaryName = RUNTIME_BINARIES.get(`${process.platform}/${process.arch}`);
@@ -233,6 +235,7 @@ class FrameoEngine {
     this.#downloadTimeoutMs = downloadTimeoutMs;
     this.#timeouts = { ...OPERATION_TIMEOUTS, ...timeouts };
     this.#mediaIndex = mediaIndexCache; this.#metrics = metrics;
+    this.#pairing = new PairingDiagnostics(pairingLog);
     this.ready = recoverPrivateDirectories();
   }
 
@@ -298,36 +301,108 @@ class FrameoEngine {
     } finally { this.#running = false; resolveIdle(); }
   }
 
-  async #request(operation, fields, signal) {
-    if (operation !== 'probe') await this.#load();
-    const request = { operation, ...fields };
-    if (operation !== 'probe' && this.#config) request.config = validateConfig(this.#config);
-    const started = performance.now(); let response, metricsActive = true, sample = {}, failure = null;
+  async #request(operation, fields, signal, pairing = {}) {
+    const started = performance.now();
+    const action = operation === 'pair' ? 'pair' : pairing.confirmation ? 'resume' : null;
+    let response, metricsActive = true, sample = {}, partial = false, failure = null;
+    if (pairing.attempt) pairing.attempt.started = true;
     try {
+      if (operation !== 'probe') await this.#load();
+      const request = { operation, ...fields };
+      if (operation !== 'probe' && this.#config) request.config = validateConfig(this.#config);
+      if (operation === 'pair' && request.config && Object.keys(request.config.frames).length >= 64) {
+        // Only omit the expected repair target in this transient copy.
+        this.#removePeer(request.config, pairing.expectedPeer);
+        if (Object.keys(request.config.frames).length >= 64) throw new FrameoError('FRAME_LIMIT');
+      }
       response = await deadline(innerSignal => this.#runner({ binaryPath: this.#binaryPath, request,
         signal: innerSignal, timeoutMs: this.#timeouts[operation], onMetrics: value => { if (metricsActive) sample = value; } }), this.#timeouts[operation], signal);
-      if (!response || typeof response.ok !== 'boolean') failure = 'ENGINE_NOT_READY';
-      else if (!response.ok) failure = errorCode(response.error);
-    } catch (error) { failure = errorCode(error); throw error; }
-    finally {
       metricsActive = false;
-      try { this.#metrics.record(operation, performance.now() - started, failure, sample); } catch { /* Observability cannot change delivery. */ }
-    }
-    if (!response || typeof response.ok !== 'boolean') throw new FrameoError('ENGINE_NOT_READY');
-    if (!response.ok) {
-      const code = errorCode(response.error);
-      const partial = code === 'PAIR_CONFIRMATION_FAILED' && operation === 'pair' &&
-        response.result?.paired === true && response.result?.confirmed === false && PEER.test(response.result.peer || '');
-      if (partial && response.config) {
-        const config = validateConfig(response.config);
-        if (!Object.values(config.frames).some(frame => frame.peer_id.toLowerCase() === response.result.peer.toLowerCase())) throw new FrameoError('ENGINE_CONFIG_INVALID');
-        await this.#save(config);
+      if (!response || typeof response.ok !== 'boolean') throw new FrameoError('ENGINE_NOT_READY');
+      const result = response.result;
+      if (!response.ok) {
+        const code = errorCode(response.error);
+        if (code === 'PAIR_CONFIRMATION_FAILED' && operation === 'pair' &&
+            result?.paired === true && result.confirmed === false && typeof result.peer === 'string' && PEER.test(result.peer)) {
+          await this.#savePair(response, pairing);
+          partial = true; // A resume is safe only once the identity has been saved.
+        }
+        throw new FrameoError(code, partial ? { paired: true, confirmed: false, peer: result.peer.toLowerCase() }
+          : operation === 'send' ? { nativeResponse: true, attempted: code === 'SEND_UNVERIFIED' } : undefined);
       }
-      throw new FrameoError(code, partial ? { paired: true, confirmed: false, peer: response.result.peer.toLowerCase() }
-        : operation === 'send' ? { nativeResponse: true, attempted: code === 'SEND_UNVERIFIED' } : undefined);
+      if (action) {
+        if (typeof result?.peer !== 'string' || !PEER.test(result.peer) ||
+            (pairing.expectedPeer && result.peer.toLowerCase() !== pairing.expectedPeer)) throw new FrameoError('WRONG_FRAME');
+        if (result.protocolConfirmed !== true || result.confirmed === false || result.paired === false)
+          throw new FrameoError('PAIR_CONFIRMATION_FAILED');
+        if (![result.width, result.height].every(v => Number.isInteger(v) && v >= 1 && v <= 16384))
+          throw new FrameoError('INVALID_FRAME_RESPONSE');
+        if (operation === 'pair') await this.#savePair(response, pairing);
+      }
+      return result;
+    } catch (error) {
+      failure = errorCode(error);
+      throw error;
+    } finally {
+      metricsActive = false;
+      const duration = performance.now() - started;
+      try { this.#metrics.record(operation, duration, failure, sample); } catch { /* Optional. */ }
+      if (action) {
+        const elapsed = pairing.attempt ? performance.now() - pairing.attempt.since : duration;
+        try { this.#pairing.record(action, elapsed, failure, partial, response?.trace); } catch { /* Optional. */ }
+      }
     }
-    if (response.config && operation === 'pair') await this.#save(response.config);
-    return response.result;
+  }
+
+  #removePeer(config, peer) {
+    for (const [key, frame] of Object.entries(config.frames)) {
+      if (frame.peer_id.toLowerCase() === peer) delete config.frames[key];
+    }
+    if (!Object.hasOwn(config.frames, config.default_frame)) config.default_frame = Object.keys(config.frames)[0] || '';
+  }
+
+  async #savePair(response, { expectedPeer, isLinked }) {
+    const peer = response.result?.peer;
+    if (typeof peer !== 'string' || !PEER.test(peer)) throw new FrameoError('ENGINE_CONFIG_INVALID');
+    const id = peer.toLowerCase();
+    if (expectedPeer && expectedPeer !== id) throw new FrameoError('WRONG_FRAME');
+    if (!expectedPeer && isLinked?.(id)) throw new FrameoError('ALREADY_ADDED');
+    const config = validateConfig(response.config);
+    const candidate = Object.values(config.frames).find(frame => frame.peer_id.toLowerCase() === id);
+    if (!candidate || (this.#config && this.#config.private_key !== config.private_key)) throw new FrameoError('ENGINE_CONFIG_INVALID');
+    // Merge just the verified record. Do not trust changes to unrelated frames.
+    const next = this.#config ? validateConfig(this.#config) : { ...config, frames: {} };
+    const wasDefault = next.frames[next.default_frame]?.peer_id?.toLowerCase() === id;
+    this.#removePeer(next, id);
+    if (Object.hasOwn(next.frames, id)) throw new FrameoError('ENGINE_CONFIG_INVALID');
+    next.frames[id] = candidate;
+    if (wasDefault || !next.default_frame) next.default_frame = id;
+    try { await this.#save(next); }
+    catch (error) {
+      if (error instanceof FrameoError) throw error;
+      throw new FrameoError('CONFIG_WRITE_FAILED');
+    }
+    this.invalidateMediaIndex(id);
+  }
+
+  // Session-specific closures keep peer IDs and credentials out of the cleanup
+  // view. Any intervening configuration write invalidates the entire offer.
+  async unusedPairings(isLinked) {
+    await this.#load();
+    if (!this.#config) return [];
+    const saved = this.#config;
+    return Object.values(saved.frames).filter(frame => !isLinked(frame.peer_id.toLowerCase())).map(frame => {
+      const peer = frame.peer_id.toLowerCase();
+      return { name: cleanText(frame.name) || 'Frameo', pairedAt: Number.isFinite(Date.parse(frame.paired_at))
+        ? new Date(frame.paired_at).toISOString() : null,
+        forget: () => this.#enqueue(async () => {
+          if (saved !== this.#config || isLinked(peer)) throw new FrameoError('BUSY');
+          const next = validateConfig(saved);
+          this.#removePeer(next, peer);
+          await this.#save(next);
+          this.invalidateMediaIndex(peer);
+        }) };
+    });
   }
 
   probe({ signal } = {}) {
@@ -339,26 +414,48 @@ class FrameoEngine {
         goarch: cleanText(result.goarch, 20), revision: cleanText(result.revision, 48) };
     }, signal);
   }
-  pair(code, { name = 'Homey', signal } = {}) {
-    let normalized;
-    try { normalized = validatePairCode(code); } catch (error) { return Promise.reject(error); }
-    return this.#enqueue(async innerSignal => {
-      const result = publicFrame(await this.#request('pair', {
-        code: normalized, name: cleanText(name) || 'Homey' }, innerSignal));
-      if (!result.protocolConfirmed) throw new FrameoError('PAIR_CONFIRMATION_FAILED');
-      this.#ensurePeer(result.peer);
-      return result;
-    }, signal);
+  async #attempt(action, run) {
+    if (!action) return run();
+    const attempt = { since: performance.now(), started: false };
+    try { return await run(attempt); }
+    catch (error) {
+      // Rejections before a process starts must not leave the previous
+      // attempt looking current. Never log the arguments or the error text.
+      if (!attempt.started) {
+        try { this.#pairing.record(action, performance.now() - attempt.since, errorCode(error), false, []); }
+        catch { /* Optional. */ }
+      }
+      throw error;
+    }
   }
-  info(peer, { name, network = 'auto', signal } = {}) {
-    return this.#enqueue(async innerSignal => {
-      await this.#load();
-      const expected = this.#ensurePeer(peer);
-      const result = publicFrame(await this.#request('info', { peer: expected,
-        name: cleanText(name), network: this.#network(network) }, innerSignal));
-      if (result.mayView !== true) this.invalidateMediaIndex(expected);
-      return result;
-    }, signal);
+  pair(code, { name = 'Homey', signal, expectedPeer, isLinked } = {}) {
+    return this.#attempt('pair', attempt => {
+      if (expectedPeer !== undefined && (typeof expectedPeer !== 'string' || !PEER.test(expectedPeer))) {
+        throw new FrameoError('WRONG_FRAME');
+      }
+      const normalized = validatePairCode(code);
+      return this.#enqueue(async innerSignal => {
+        const result = publicFrame(await this.#request('pair', {
+          code: normalized, name: cleanText(name) || 'Homey',
+          ...(expectedPeer ? { peer: expectedPeer.toLowerCase() } : {}) }, innerSignal,
+          { expectedPeer: expectedPeer?.toLowerCase(), isLinked, attempt }));
+        this.#ensurePeer(result.peer);
+        return result;
+      }, signal);
+    });
+  }
+  info(peer, { name, network = 'auto', signal, pairingConfirmation = false } = {}) {
+    return this.#attempt(pairingConfirmation === true ? 'resume' : null, attempt =>
+      this.#enqueue(async innerSignal => {
+        await this.#load();
+        const expected = this.#ensurePeer(peer);
+        const result = publicFrame(await this.#request('info', { peer: expected,
+          name: cleanText(name), network: this.#network(network) }, innerSignal,
+          { confirmation: pairingConfirmation === true, expectedPeer: expected, attempt }));
+        if (result.peer !== expected) throw new FrameoError('FRAME_UNKNOWN');
+        if (result.mayView !== true) this.invalidateMediaIndex(expected);
+        return result;
+      }, signal));
   }
   permission(peer, access, { name = 'Homey', network = 'auto', signal } = {}) {
     if (!['view', 'manage'].includes(access)) return Promise.reject(new FrameoError('INVALID_ACCESS'));
@@ -413,6 +510,7 @@ class FrameoEngine {
   invalidateMediaIndex(peer) { this.#mediaIndex.invalidate(peer); }
   mediaIndexStats() { return this.#mediaIndex.stats(); }
   performanceStats() { return this.#metrics.snapshot(); }
+  pairingStats() { return this.#pairing.snapshot(); }
   previewMedia(peer, mediaId, { name, signal, encoding, output = 'base64', includeCaption = false, videoThumbnail = false } = {}) {
     try { validateMediaId(mediaId); } catch (error) { return Promise.reject(error); }
     if ((videoThumbnail || encoding !== undefined) && encoding !== 'jpeg') return Promise.reject(new FrameoError('IMAGE_FORMAT_UNSUPPORTED'));
@@ -513,6 +611,7 @@ class FrameoEngine {
     return value;
   }
   #sendResult(result, peer) {
+    if (result?.peer !== peer) throw new FrameoError('SEND_UNVERIFIED');
     if (!result || result.confirmed !== true || !/^-?\d{1,20}$/.test(String(result.mediaId)) ||
       !Number.isInteger(result.bytes) || result.bytes <= 0 || result.bytes > this.#maxBytes) throw new FrameoError('ENGINE_NOT_READY');
     return { peer, mediaId: String(result.mediaId), bytes: result.bytes, confirmed: true,
@@ -588,6 +687,13 @@ class FrameoEngine {
   async preparedSize(handle) {
     const prepared = this.#prepared.get(handle);
     return prepared ? (await fs.stat(prepared.filename)).size : 0;
+  }
+
+  async readPrepared(handle) {
+    const prepared = this.#prepared.get(handle);
+    if (!prepared) throw new FrameoError('IMAGE_FORMAT_UNSUPPORTED');
+    if (await this.preparedSize(handle) > this.#maxBytes) throw new FrameoError('IMAGE_TOO_LARGE');
+    return fs.readFile(prepared.filename);
   }
 
   async disposePrepared(handle) {

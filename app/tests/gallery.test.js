@@ -110,3 +110,78 @@ test('gallery reads yield to photo transfers and cannot silently switch a frame 
   await assert.rejects(f.gallery.setMode({ id: PEER, mode: 'invalid' }), { code: 'GALLERY_INVALID_REQUEST' });
   assert.equal(f.device.accessMode(), 'manage');
 });
+
+test('local view mode permits browsing while blocking all management paths even with a full frame grant', async () => {
+  const f = fixture({ mode: 'send' });
+  const { frame } = await f.gallery.setMode({ id: PEER, mode: 'view' });
+  assert.equal(frame.mayView, true);
+  assert.equal(frame.mayManage, false);
+  const { revision } = await f.gallery.list({ id: PEER });
+  const request = { id: PEER, mediaId: ID, revision };
+  await f.gallery.preview(request);
+  const readCalls = ['info', 'list', ['preview', PEER, ID]];
+  assert.deepEqual(f.calls, readCalls);
+  for (const action of [
+    () => f.gallery.delete({ ...request, confirmation: 'delete' }),
+    () => f.gallery.visibility({ ...request, visible: false, confirmation: 'visibility' }),
+    () => f.gallery.visibility({ ...request, visible: true, confirmation: 'visibility' }),
+    () => f.gallery.selectDisplayPhoto(request),
+    () => f.gallery.display(request),
+    () => f.gallery.displayPhoto(PEER, ID),
+  ]) await assert.rejects(action(), { code: 'PERMISSION_REQUIRED' });
+  assert.deepEqual(f.calls, readCalls);
+  await f.gallery.setMode({ id: PEER, mode: 'manage' });
+  assert.equal(f.gallery.frames().frames[0].mayManage, true);
+  await assert.rejects(f.gallery.preview(request), { code: 'GALLERY_STALE' });
+});
+
+test('frame overview exposes pending counts without leaking inventory when view access is lost', async () => {
+  const f = fixture({ mode: 'view' });
+  const counts = { total: 30, photos: 26, videos: 4, visible: 26, hidden: 3, visibilityUnknown: 1 };
+  const checkedAt = '2026-12-01T10:00:00.000Z';
+  f.device.publicStatus = () => ({ info: f.device.lastInfo, pendingCount: 2, retryMinutes: 45, available: false,
+    inventory: { checkedAt, counts, items: f.items } });
+  const overview = () => f.gallery.frames().frames[0];
+  assert.deepEqual(overview().inventory, { total: 30, photos: 26, videos: 4, visible: null, hidden: null, at: checkedAt });
+  const first = await f.gallery.list({ id: PEER });
+  f.device.lastInfo.mayView = false;
+  assert.equal(overview().inventory, null);
+  await assert.rejects(f.gallery.list({ id: PEER, cursor: first.nextCursor }), { code: 'PERMISSION_REQUIRED' });
+  await assert.rejects(f.gallery.preview({ id: PEER, revision: first.revision, mediaId: ID }), { code: 'PERMISSION_REQUIRED' });
+  f.device.lastInfo.mayView = true;
+  await f.gallery.setMode({ id: PEER, mode: 'send' });
+  const { inventory, available, retryMinutes, pendingCount, mayManage, mayView } = overview();
+  assert.deepEqual([inventory, available, retryMinutes, pendingCount, mayManage, mayView], [null, false, 45, 2, false, false]);
+  assert.deepEqual(f.calls, ['info', 'list']);
+});
+
+test('gallery cursors navigate in both directions and clamp to the last surviving page after a refresh', async () => {
+  const f = fixture({ count: 49 });
+  const list = options => f.gallery.list({ id: PEER, ...options });
+  const last = await list({ requestPage: 2 });
+  assert.deepEqual([last.pageIndex, last.items.length, last.nextCursor], [2, 1, null]);
+  assert.equal(last.items[0].id, f.items[48].mediaId);
+  const middle = await list({ cursor: last.previousCursor });
+  assert.deepEqual([middle.pageIndex, middle.items.length, middle.items[0].id], [1, 24, f.items[24].mediaId]);
+  const first = await list({ cursor: middle.previousCursor });
+  assert.deepEqual([first.pageIndex, first.previousCursor, first.items.length], [0, null, 24]);
+  assert.deepEqual(await list({ cursor: first.nextCursor }), middle);
+  assert.deepEqual(await list({ cursor: middle.nextCursor }), last);
+  assert.deepEqual(f.calls, ['info', 'list']);
+  f.items.pop();
+  const refreshed = await list({ requestPage: 2 });
+  assert.deepEqual([refreshed.pageIndex, refreshed.items.length, refreshed.nextCursor], [1, 24, null]);
+  await assert.rejects(list({ cursor: last.previousCursor }), { code: 'GALLERY_STALE' });
+  const empty = await list({ requestPage: 100, type: 'video' });
+  assert.deepEqual([empty.total, empty.pageIndex, empty.previousCursor, empty.nextCursor, empty.items], [0, 0, null, null, []]);
+});
+
+test('invalid page requests never read a frame or replace a valid snapshot', async () => {
+  const f = fixture();
+  const { nextCursor } = await f.gallery.list({ id: PEER });
+  for (const options of [{ requestPage: 0, cursor: nextCursor }, ...[-1, 0.5, '1', 2 ** 53].map(requestPage => ({ requestPage }))]) {
+    await assert.rejects(f.gallery.list({ id: PEER, ...options }), { code: 'GALLERY_INVALID_REQUEST' });
+  }
+  assert.equal((await f.gallery.list({ id: PEER, cursor: nextCursor })).pageIndex, 1);
+  assert.deepEqual(f.calls, ['info', 'list']);
+});

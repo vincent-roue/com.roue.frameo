@@ -12,10 +12,10 @@
     "de": "[[url]] senden, Bildanpassung [[scale]], Bildunterschrift [[caption]]"
   },
   "hint": {
-    "en": "One JPEG or PNG. Each frame has its own result in Activity. A slow send may continue after this card stops waiting; check Activity before sending again.",
-    "fr": "Un JPEG ou PNG. Chaque cadre a son résultat dans Activité. Un envoi lent peut continuer après la fin de l’attente de cette carte ; consultez Activité avant de renvoyer.",
-    "nl": "Eén JPEG of PNG. Elke fotolijst heeft een eigen resultaat in Activiteit. Een trage verzending kan doorgaan nadat deze kaart stopt met wachten; controleer Activiteit voordat je opnieuw verzendt.",
-    "de": "Ein JPEG oder PNG. Für jeden Rahmen gibt es ein eigenes Ergebnis unter Aktivitäten. Ein langsamer Versand kann weiterlaufen, nachdem diese Karte nicht mehr wartet. Prüfe Aktivitäten vor einem erneuten Versand."
+    "en": "One JPEG or PNG. This action waits 25 seconds. Delivery can continue for up to 48 hours if a frame is offline. Check Activity before resending to avoid duplicates.",
+    "fr": "Un JPEG ou PNG. Cette carte attend 25 secondes. L’envoi peut se poursuivre jusqu’à 48 h si un cadre est hors ligne. Vérifiez Activité avant de renvoyer pour éviter les doublons.",
+    "nl": "Eén JPEG of PNG. De kaart wacht 25 seconden. Bij een offline fotolijst kan de verzending tot 48 uur doorgaan. Controleer Activiteit voordat je opnieuw verzendt om dubbele foto’s te voorkomen.",
+    "de": "Ein JPEG oder PNG. Diese Karte wartet 25 Sekunden. Bei einem offline geschalteten Rahmen kann die Zustellung bis zu 48 Stunden weiterlaufen. Prüfe Aktivitäten vor dem erneuten Versand, um Duplikate zu vermeiden."
   },
   "args": [
     {

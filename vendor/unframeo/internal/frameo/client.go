@@ -46,10 +46,10 @@ type Client struct {
 	err       error
 	done      chan struct{}
 	closeOnce sync.Once
-	// intro counts introductions still being sent, so Close can let one
-	// finish rather than cut it off: a short command would otherwise close
-	// the connection before the frame had heard the name.
-	intro sync.WaitGroup
+	// Serialize introduction registration with Close. A frame asking for
+	// our name repeatedly must not create one blocked writer per message.
+	introDone chan struct{}
+	closing   bool
 }
 
 // Options configures a Client. The zero value is usable.
@@ -89,7 +89,13 @@ func NewClient(t Transport, o *Options) *Client {
 
 // Close ends the conversation and the underlying connection.
 func (c *Client) Close() error {
-	c.intro.Wait()
+	c.mu.Lock()
+	c.closing = true
+	done := c.introDone
+	c.mu.Unlock()
+	if done != nil {
+		<-done
+	}
 	c.shutdown(nil)
 	return c.t.Close()
 }
@@ -154,11 +160,18 @@ func (c *Client) readLoop() {
 			// behind a busy upload for as long as the window stays full, and
 			// the read loop has to keep draining replies meanwhile or it
 			// stalls the very transfer it is waiting behind.
-			c.intro.Add(1)
-			go func() {
-				defer c.intro.Done()
-				c.introduce()
-			}()
+			c.mu.Lock()
+			if !c.closing && c.introDone == nil {
+				c.introDone = make(chan struct{})
+				go func() {
+					c.introduce()
+					c.mu.Lock()
+					close(c.introDone)
+					c.introDone = nil
+					c.mu.Unlock()
+				}()
+			}
+			c.mu.Unlock()
 			continue
 		}
 		select {
@@ -175,7 +188,7 @@ func (c *Client) readLoop() {
 // own account.
 func (c *Client) introduce() {
 	if err := c.send(context.Background(), TypeClientInfo, &pb.ClientInfo{Name: c.name}); err != nil {
-		c.log.Debug("could not introduce this client", "err", err)
+		c.log.Debug("could not introduce this client")
 	}
 }
 
@@ -226,6 +239,10 @@ func expectType(t int32) func(Frame) bool {
 	return func(f Frame) bool { return f.Type == t }
 }
 
+// ErrMalformedInfo identifies unreadable FrameInfo messages without
+// passing protobuf or transport error strings to the Homey adapter.
+var ErrMalformedInfo = errors.New("frameo: malformed frame information")
+
 // GetInfo asks the frame to describe itself.
 func (c *Client) GetInfo(ctx context.Context) (*pb.FrameInfo, error) {
 	if err := c.send(ctx, TypeGetInfo, &pb.GetInfo{}); err != nil {
@@ -237,7 +254,7 @@ func (c *Client) GetInfo(ctx context.Context) (*pb.FrameInfo, error) {
 	}
 	var info pb.FrameInfo
 	if err := proto.Unmarshal(f.Payload, &info); err != nil {
-		return nil, fmt.Errorf("frameo: malformed frame information: %w", err)
+		return nil, ErrMalformedInfo
 	}
 	return &info, nil
 }

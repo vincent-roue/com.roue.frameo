@@ -72,13 +72,17 @@ func TestDial(t *testing.T) {
 
 func TestDialKeepsPinging(t *testing.T) {
 	fake := startGrid(t)
+	// A loopback reply can arrive in the same clock tick on Windows.
+	// Give keepalives a measurable RTT, still below the 50 ms interval.
+	// Require the client to report that measurement on a later ping.
+	fake.KeepAliveDelay.Store(int64(20 * time.Millisecond))
 	g := dial(t, fake)
 
 	deadline := time.After(3 * time.Second)
-	for g.RTT() == 0 {
+	for fake.MeasuredPings.Load() == 0 || g.RTT() == 0 {
 		select {
 		case <-deadline:
-			t.Fatal("no ping round trip was measured")
+			t.Fatal("no keepalive round trip was measured and reported after the handshake")
 		case <-g.Done():
 			t.Fatalf("grid closed: %v", g.Err())
 		case <-time.After(10 * time.Millisecond):

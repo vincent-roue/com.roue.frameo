@@ -124,6 +124,15 @@ test('an unsupported runtime stays inspectable and rejects pairing with its own 
   });
 });
 
+test('startup log and public error code never relay an unknown value from a failed dependency', async t => {
+  const marker = 'SECRET_FRIEND_NAME';
+  const f = fixture({ probeError: Object.assign(new Error(marker), { code:marker }) });
+  t.after(() => f.app.onUninit());
+  await f.app.onInit();
+  assert.equal(f.app.getPublicStatus().error, 'UNKNOWN_ERROR');
+  assert(!JSON.stringify(f.logs).includes(marker));
+});
+
 test('widget frame selector lists only known app devices without reading photos or requiring global device access', async t => {
   const f = fixture(); t.after(() => f.app.onUninit());
   await f.app.onInit();

@@ -122,6 +122,7 @@ class DevicePreview {
     this.loadingPromise = null; this.controller = null;
     this.generation = 0; this.closed = false; this.lastMediaId = null;
     this.failure = null; this.loadingMediaId = null;
+    this.shownIds = new Set();
   }
 
   // Per-frame widget source only. No SDK Image, camera slot or public URL.
@@ -131,14 +132,15 @@ class DevicePreview {
     this.generation++;
     this.controller?.abort(); this.controller = null; this.loadingPromise = null;
     this.failure = null; this.lastMediaId = null; this.loadingMediaId = null;
+    this.shownIds.clear();
     try { this.cache.delete(this.peer()); } catch {}
     this.device.homey.app.engine.invalidateMediaIndex?.(this.peer());
   }
 
-  checkAllowed(generation = this.generation, signal) {
+  checkAllowed(generation = this.generation, signal, recheck = false) {
     if (this.closed || this.device.stopped || generation !== this.generation || signal?.aborted) throw new FrameoError('ABORTED');
-    if (this.device.accessMode() !== 'manage') throw new FrameoError('ACCESS_MODE_SEND');
-    if (this.device.lastInfo?.mayView !== true) throw new FrameoError('PERMISSION_REQUIRED');
+    if (!['view', 'manage'].includes(this.device.accessMode())) throw new FrameoError('ACCESS_MODE_SEND');
+    if (!recheck && this.device.lastInfo?.mayView !== true) throw new FrameoError('PERMISSION_REQUIRED');
   }
 
   checkBusy() {
@@ -146,16 +148,16 @@ class DevicePreview {
     if (app.activeTransfer || app.transferQueue?.length || app.permissionTask || this.device.operation || app.gallery?.deleting?.has(this.peer())) throw new FrameoError('BUSY');
   }
 
-  load() { return this.startLoad(false); }
+  load({ revalidate = false } = {}) { return this.startLoad(false, { revalidate }); }
 
-  startLoad(force) {
+  startLoad(force, { revalidate = false, recheck = false } = {}) {
     try {
-      this.checkAllowed();
+      this.checkAllowed(this.generation, undefined, recheck);
       if (this.loadingPromise) return this.loadingPromise;
       const peer = this.peer();
+      const cached = force ? null : this.cache.get(peer);
       if (!force) {
-        const cached = this.cache.get(peer);
-        if (cached) { this.lastMediaId = cached.mediaId; return Promise.resolve(cached); }
+        if (cached && !revalidate) { this.lastMediaId = cached.mediaId; return Promise.resolve(cached); }
         if (this.failure && this.now() - this.failure.at < FAILURE_BACKOFF) throw new FrameoError(this.failure.code);
       }
       this.checkBusy();
@@ -166,7 +168,7 @@ class DevicePreview {
       // Defer work until loadingPromise is assigned so concurrent widgets join
       // before the information check obtains its device operation lock.
       const task = Promise.resolve().then(async () => {
-        this.checkAllowed(generation, signal); this.checkBusy();
+        this.checkAllowed(generation, signal, recheck); this.checkBusy();
         await abortable(this.device.refreshInfo({ signal }), signal);
         this.checkAllowed(generation, signal); this.checkBusy();
         const engine = this.device.homey.app.engine;
@@ -177,9 +179,12 @@ class DevicePreview {
           const ids = !fresh && typeof engine.visiblePhotoIds === 'function'
             ? await abortable(engine.visiblePhotoIds(peer, options), signal)
             : listedPhotoIds(await abortable(engine.listMedia(peer, options), signal));
-          this.checkAllowed(generation, signal); this.checkBusy(); return ids;
+          this.checkAllowed(generation, signal); this.checkBusy();
+          this.observeVisibility(ids, { ownLoad: true });
+          return ids;
         };
-        let ids = await readIds(false), missingId = null;
+        let ids = await readIds(Boolean(cached) || recheck), missingId = null;
+        if (cached && this.isCurrent(cached) && ids.includes(cached.mediaId)) return cached;
         for (let attempt = 0; attempt < 2; attempt++) {
           const mediaId = choosePhoto(ids, this.lastMediaId, missingId, this.randomInt); this.loadingMediaId = mediaId;
           let result;
@@ -200,12 +205,22 @@ class DevicePreview {
           }
           this.checkAllowed(generation, signal);
           const content = imageContent(result, mediaId);
+          this.shownIds.add(mediaId);
+          // A dashboard can still display a different, earlier selection.
+          // Keep this window bounded, revalidating all views on overflow.
+          if (this.shownIds.size > 128) {
+            this.shownIds.clear(); this.shownIds.add(mediaId);
+            this.device.homey.app.gallery?.notify?.(peer, undefined, 'revalidate');
+          }
           this.cache.set(peer, content); this.lastMediaId = mediaId; this.failure = null;
           return content;
         }
         throw new FrameoError('MEDIA_NOT_FOUND');
-      }).catch(error => {
-        const safe = safeError(error);
+      }).catch(async error => {
+        const revoked = ['PERMISSION_REQUIRED','AUTHENTICATION_FAILED'].includes(error?.code);
+        if (revoked && generation === this.generation) await this.device.clearReadAccess?.();
+        const safe = revoked || (error?.code === 'ABORTED' && this.device.lastInfo?.mayView === false)
+          ? new FrameoError('PERMISSION_REQUIRED') : safeError(error);
         if (['MEDIA_NOT_FOUND', 'PERMISSION_REQUIRED'].includes(safe.code)) this.device.homey.app.engine.invalidateMediaIndex?.(peer);
         if (safe.code === 'PERMISSION_REQUIRED') this.cache.delete(peer);
         if (generation === this.generation && !signal.aborted && safe.code !== 'ABORTED') {
@@ -221,12 +236,12 @@ class DevicePreview {
     } catch (error) { return Promise.reject(safeError(error)); }
   }
 
-  async refresh() {
+  async refresh({ recheck = false } = {}) {
     // Explicit changes bypass the cached photo and failure backoff. Only a
     // currently running request is shared; a completed click always starts a
     // new selection rather than silently returning the previous photo.
     const generation = this.generation;
-    const content = await this.startLoad(true);
+    const content = await this.startLoad(true, { recheck });
     this.checkAllowed(generation);
     return content;
   }
@@ -235,15 +250,27 @@ class DevicePreview {
     return !this.closed && this.cache.get(this.peer()) === value;
   }
 
-  invalidateMedia(mediaId) {
+  observeVisibility(ids, { ownLoad = false } = {}) {
+    const visible = new Set(ids);
+    const known = new Set([...this.shownIds, this.cache.get(this.peer())?.mediaId, this.lastMediaId, this.loadingMediaId]);
+    for (const id of known) {
+      if (!id || visible.has(id)) continue;
+      this.invalidateMedia(id, { ownLoad });
+      this.device.homey.app.gallery?.notify?.(this.peer(), id, ownLoad ? 'revalidate' : 'visibility', false);
+    }
+    if (visible.size && this.failure?.code === 'MEDIA_NOT_FOUND') this.failure = null;
+  }
+
+  invalidateMedia(mediaId, { ownLoad = false } = {}) {
     validateMediaId(mediaId);
+    this.shownIds.delete(mediaId);
     const peer = this.peer(), cached = this.cache.get(peer);
     this.device.homey.app.engine.invalidateMediaIndex?.(peer);
     if (cached?.mediaId === mediaId) this.cache.delete(peer);
     if (this.lastMediaId === mediaId) this.lastMediaId = null;
     // Before selection, an outstanding index may still contain this item.
     // Once another ID was selected, keep its independent preview and cache.
-    if (this.loadingPromise && (!this.loadingMediaId || this.loadingMediaId === mediaId)) {
+    if (!ownLoad && this.loadingPromise && (!this.loadingMediaId || this.loadingMediaId === mediaId)) {
       this.generation++;
       this.controller?.abort(); this.controller = null;
       this.loadingPromise = null; this.loadingMediaId = null;

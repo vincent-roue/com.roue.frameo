@@ -1,7 +1,6 @@
 param(
     [string]$GoExecutable = '',
-    [switch]$SkipTests,
-    [switch]$WindowsUpstreamTestExceptions
+    [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
 $taskRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -23,13 +22,7 @@ $env:GOARCH = 'amd64'
 Push-Location $sourceRoot
 try {
     if (-not $SkipTests) {
-        if ($WindowsUpstreamTestExceptions) {
-            Write-Warning 'Excluding upstream POSIX permission assertion and fake-grid 50ms ping RTT test on Windows. See engine/VALIDATION.json.'
-            & $GoExecutable test -skip '^(TestCreateMakesAnIdentity|TestDialKeepsPinging)$' ./cmd/homey-frameo ./internal/config ./internal/frameo ./internal/mdns ./internal/sdg
-        }
-        else {
-            & $GoExecutable test ./cmd/homey-frameo ./internal/config ./internal/frameo ./internal/mdns ./internal/sdg
-        }
+        & $GoExecutable test ./cmd/homey-frameo ./internal/config ./internal/frameo ./internal/mdns ./internal/sdg
         if ($LASTEXITCODE -ne 0) { throw 'Offline engine tests failed.' }
     }
     & $GoExecutable build -trimpath -buildvcs=false -ldflags '-s -w' -o (Join-Path $outputRoot 'homey-frameo-windows-amd64.exe') ./cmd/homey-frameo

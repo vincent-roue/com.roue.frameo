@@ -8,6 +8,7 @@
     <p class="subtitle" data-i18n="pair.intro"></p>
   </header>
   <div id="connection-content">
+  <div id="pair-options">
   <fieldset class="access-mode-options" id="access-mode-options">
     <legend data-i18n="access.mode_title"></legend>
     <label class="mode-option"><input id="access-mode-send" type="radio" name="photo-access-mode" value="send" checked><span class="mode-copy"><strong data-i18n="access.send_title"></strong><small data-i18n="access.send_description"></small></span></label>
@@ -23,7 +24,9 @@
     <span><strong data-i18n="qr.scan_button"></strong><small data-i18n="qr.scan_subtitle"></small></span><span class="chevron" aria-hidden="true">›</span>
   </button>
   <p id="manual-divider" class="divider" hidden><span data-i18n="pair.manual_alternative"></span></p>
+  </div>
   <form id="pair-form" novalidate>
+    <div id="friend-inputs">
     <label class="code-label" for="code" data-i18n="pair.code_label"></label>
     <input id="code" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="64" placeholder="00 00 00 00 00" required aria-describedby="code-help">
     <p id="code-help" class="field-hint" data-i18n="pair.code_help"></p>
@@ -31,10 +34,19 @@
       <label for="sender" data-i18n="pair.sender_label"></label><input id="sender" class="text-input" type="text" autocomplete="off" maxlength="160" value="Homey" required>
       <p class="field-hint" data-i18n="pair.sender_help"></p>
     </div></details>
+    </div>
+    <p id="pair-summary" class="pair-summary" aria-live="polite"></p>
     <p id="status" class="form-status" role="status" aria-live="polite"></p><p id="error" class="form-error" role="alert"></p>
+    <p id="diagnostic-hint" class="field-hint" data-i18n="pair.diagnostic_hint" tabindex="-1" hidden></p>
     <button id="submit" class="primary-button" type="submit" data-i18n="pair.submit"></button>
     <p class="privacy-note" data-i18n="pair.no_photo"></p>
   </form>
+  <details id="unused-options" class="sender-options">
+    <summary data-i18n="pair.unused"></summary>
+    <p data-i18n="pair.local_only" class="field-hint"></p>
+    <button id="find-unused" type="button" class="secondary-button" data-i18n="pair.check_unused"></button>
+    <div id="unused-list" aria-live="polite"></div>
+  </details>
   </div>
   <section id="access-guide" class="access-guide" aria-labelledby="access-guide-title" hidden>
     <div class="access-guide-icon"><img src="../../../assets/icons/frameo-permissions.svg" width="28" height="28" alt="" data-frameo-asset></div>

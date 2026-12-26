@@ -2,23 +2,12 @@
 
 const { randomInt } = require('node:crypto');
 const { OPERATIONS, CODES, readNodeMemory } = require('./engine-metrics');
-const { REASON_KEYS } = require('./transfer-journal');
+const { cleanAttempts } = require('./pairing-diagnostics');
 
 const MAX_BYTES = 128 * 1024;
 const MAX_RECORDS = 50;
-const SAFE_CODES = new Set([
-  ...CODES,
-  ...Object.keys(REASON_KEYS),
-  'UPLOAD_INVALID',
-  'UPLOAD_NOT_FOUND',
-  'UPLOAD_OFFSET_INVALID',
-  'UPLOAD_INCOMPLETE',
-  'UPLOAD_LIMIT',
-  'UPLOAD_FAILED',
-  'TRANSFER_BATCH_EXPIRED',
-  'TRANSFER_NOT_FOUND',
-]);
-const STATES = new Set(['queued', 'running', 'succeeded', 'failed', 'uncertain', 'partial']);
+const SAFE_CODES = new Set(CODES);
+const STATES = new Set(['queued', 'running', 'waiting', 'succeeded', 'failed', 'uncertain', 'partial', 'cancelled']);
 const OS = new Set(['linux', 'darwin', 'win32']);
 const ARCH = new Set(['arm64', 'amd64', 'x64', 'arm', 'ia32']);
 const ENGINE = new Set(['unframeo', 'unframeo-go', 'homey-frameo', 'frameo-go']);
@@ -139,14 +128,16 @@ function getReport(app, options = {}) {
   const historyStatus = {
     queued: 0,
     running: 0,
+    waiting: 0,
     succeeded: 0,
     failed: 0,
     uncertain: 0,
     partial: 0,
+    cancelled: 0,
   };
   for (const job of safeArray(jobs, MAX_RECORDS)) {
     const status = read(job, 'status');
-    const state = status === 'waiting' ? 'queued' : status;
+    const state = status;
     if (STATES.has(state)) historyStatus[state]++;
     for (const result of safeArray(read(job, 'results'), 64)) {
       if (!['failed', 'uncertain'].includes(read(result, 'status'))) continue;
@@ -168,16 +159,35 @@ function getReport(app, options = {}) {
     .slice(0, 10);
   recent.sort((a, b) => (b.at || '').localeCompare(a.at || '') || a.code.localeCompare(b.code));
   const recentErrors = recent.slice(0, 10);
-  const frameBudget = MAX_RECORDS - operations.length - errorCounts.length - recentErrors.length;
+  const pairing = cleanAttempts(snapshot(engine, 'pairingStats'));
+  const frameBudget = MAX_RECORDS - operations.length - errorCounts.length - recentErrors.length - pairing.length;
   const frameRows = [];
   for (const device of safeArray(devices, MAX_RECORDS)) {
     const info = read(device, 'lastInfo');
     const modeValue = snapshot(device, 'accessMode');
     const routeValue = read(info, 'route');
+    // publicStatus() contains identifiers and media references. Only use the
+    // restricted per-device snapshot and already cached health telemetry here.
+    const health = snapshot(device, 'diagnosticStatus');
+    const refresh = snapshot(read(device, 'refreshScheduler'), 'stats');
+    const next = integer(read(refresh,'nextRunAt'), 4102444799999);
+    const scheduled = read(refresh,'enabled') === true && read(refresh,'scheduled') === true &&
+      read(refresh,'running') !== true && read(refresh,'closed') !== true;
+    const minutes = integer(read(health,'retryMinutes'),1440);
+    const currentError = read(health,'errorCode');
     frameRows.push({
-      connection: ['local', 'relay'].includes(routeValue) ? routeValue : 'unknown',
-      mode: ['send', 'manage'].includes(modeValue) ? modeValue : 'unknown',
-      available: bool(snapshot(device, 'getAvailable')),
+      lastSuccessfulRoute: ['local', 'relay'].includes(routeValue) ? routeValue : 'unknown',
+      lastSuccessfulCheckAt: minute(read(device,'lastChecked')),
+      mode: ['send', 'view', 'manage'].includes(modeValue) ? modeValue : 'unknown',
+      available: bool(read(health,'available')) ?? bool(snapshot(device, 'getAvailable')),
+      currentErrorCode: currentError == null ? null : code(currentError),
+      pendingCount: integer(read(health,'pendingCount'), 4),
+      retryMinutes: minutes || null,
+      automaticRefresh: {
+        enabled: bool(read(refresh,'enabled')),
+        running: bool(read(refresh,'running')),
+        nextCheckAt: scheduled && next ? minute(new Date(next).toISOString()) : null,
+      },
       grants: {
         view: bool(read(info, 'mayView')),
         manage: bool(read(info, 'mayManage')),
@@ -201,7 +211,8 @@ function getReport(app, options = {}) {
   const architecture = read(runtime, 'architecture') || process.arch;
   const osPlatform = read(runtime, 'platform') || process.platform;
   const report = {
-    schemaVersion: 1,
+    schemaVersion: 3,
+    pairing,
     generatedAt,
     versions: {
       app: version(read(manifest, 'version')),

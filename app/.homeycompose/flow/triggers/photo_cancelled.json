@@ -1,0 +1,27 @@
+{
+  "title": {
+    "fr": "L’envoi d’une photo a été annulé",
+    "en": "A photo delivery was cancelled",
+    "de": "Ein Foto wurde abgebrochen",
+    "nl": "Een fotoverzending is geannuleerd"
+  },
+  "args": [
+    {
+      "name": "device",
+      "type": "device",
+      "filter": "driver_id=frameo"
+    }
+  ],
+  "tokens": [
+    {
+      "name": "reference",
+      "type": "string",
+      "title": {
+        "en": "Reference",
+        "fr": "Référence",
+        "nl": "Referentie",
+        "de": "Referenz"
+      }
+    }
+  ]
+}

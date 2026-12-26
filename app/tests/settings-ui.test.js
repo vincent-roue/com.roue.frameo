@@ -178,7 +178,7 @@ function fixture({ handle, callbackOnly = false, language = 'fr', makeThumbnail 
       return {};
     }
     if (route === '/transfers/start')
-      return { batchId: 'batch', targets: [{ frameId: 'a', name: 'Cadre salon' }] };
+      return { batchId: 'batch', targets: frames.filter(frame=>body.groupId ? groups.find(group=>group.id===body.groupId)?.frameIds.includes(frame.id) : frame.id===body.frameId).map(frame=>({ frameId:frame.id,name:frame.name })) };
     if (route === '/uploads/start') {
       const uploadId = 'upload-' + ++uploadCounter;
       uploads.set(uploadId, { ...body, offset: 0, chunks: [] });
@@ -358,6 +358,8 @@ test('crop focus is chosen on each file preview and whole-image fit omits it fro
   assert.deepEqual(uploads[0].body.center, [0.3, 0.75]);
   assert.equal(Object.hasOwn(uploads[1].body, 'center'), false);
   await f.ui.addFiles([file('C.jpg')]);
+  assert.equal(f.elements['send-target'].value,'');
+  f.elements['send-target'].value = 'frame:a';
   await row(0).children[3].children[2].dispatch('keydown', { key: 'ArrowUp' });
   f.elements['send-fit'].checked = true;
   await f.elements['send-fit'].dispatch('change');
@@ -427,7 +429,7 @@ test('manual sending prepares one photo at a time and waits for its terminal job
   assert.equal(f.live.size, 0);
   f.ui.destroy();
 });
-test('a manual batch continues after an opted-in photo is parked for an offline frame', async () => {
+test('a manual batch continues after a photo is parked for an offline frame by default', async () => {
   const f = fixture({
     handle: async (call, next) =>
       call.route === '/transfers/job?jobId=job-1'
@@ -443,7 +445,7 @@ test('a manual batch continues after an opted-in photo is parked for an offline 
         : next(call),
   });
   await f.ui.init();
-  assert.equal(f.elements['send-defer'].checked, false);
+  assert.equal(f.elements['send-defer'].checked, true);
   await f.ui.addFiles([file('A.jpg'), file('B.jpg')]);
   f.elements['send-target'].value = 'frame:a';
   f.elements['send-defer'].checked = true;
@@ -451,7 +453,7 @@ test('a manual batch continues after an opted-in photo is parked for an offline 
   const submissions = f.calls.filter((call) => call.route === '/uploads/finish');
   assert.equal(submissions.length, 2);
   assert.ok(submissions.every(({ body }) => body.defer === true));
-  assert.equal(f.elements['send-defer'].checked, false);
+  assert.equal(f.elements['send-defer'].checked, true);
   assert.match(f.elements['send-progress-title'].textContent, /attendent le retour/i);
   f.ui.destroy();
 });
@@ -549,9 +551,12 @@ test('activity renders safe per-frame reasons and distinguishes Flow entries; cl
   await f.ui.loadActivity();
   const card = f.elements['activity-list'].children[0];
   assert.equal(card.children[0].children[0].textContent, 'Flow');
-  assert.equal(card.children[1].children[0].children[0].textContent, '<script>cadre</script>');
-  assert.equal(card.children[1].children[1].children[2].textContent, 'Cadre indisponible.');
+  assert.match(card.children[1].textContent, /#flow/);
+  assert.equal(card.children.at(-1).children[0].children[0].textContent, '<script>cadre</script>');
+  assert.equal(card.children.at(-1).children[1].children[2].textContent, 'Cadre indisponible.');
   await f.elements['activity-clear'].dispatch('click');
+  assert.equal(f.calls.filter(call => call.route === '/transfers/clear').length, 0);
+  await f.elements['activity-clear-confirm'].dispatch('click');
   assert.equal(f.calls.filter((call) => call.route === '/transfers/clear').length, 1);
   f.ui.destroy();
 });
@@ -904,6 +909,7 @@ test('a one-off URL keeps the small manual API and never creates a local upload 
     batchId: 'batch',
     url: 'https://example.invalid/photo.jpg',
     caption: '',
+    defer: true,
     fit: false,
   });
   assert.equal(
@@ -954,9 +960,56 @@ test('diagnostics is generated only by an explicit tap, previews a safe report a
   assert.equal(f.elements['diagnostic-json'].value, serializeDiagnostic(diagnostic()));
   assert.match(f.elements['diagnostic-summary'].textContent, /04\.11\.2026|04\.11\.26/);
   assert.match(f.elements['diagnostic-summary'].textContent, /1 Bilderrahmen/);
+  const diagnosticFrame = f.elements['diagnostic-frames'].children[0];
+  assert.equal(diagnosticFrame.children[0].textContent,'Rahmen 1');
+  assert.match(diagnosticFrame.children[1].textContent,/Aktueller Status/);
+  assert.match(diagnosticFrame.children[2].textContent,/Letzte erfolgreiche Prüfung/);
+  assert.match(diagnosticFrame.children[3].textContent,/Nächste geplante Prüfung/);
   assert.equal(f.elements['diagnostic-status'].textContent, translations.de.diagnostic_ready);
   assert.equal(f.window.navigator.clipboard, undefined);
   assert.equal(f.document.body.children.length, 0, 'The report is not automatically downloaded');
+  f.ui.destroy();
+});
+
+test('Activity shows the failed confirmation and relay path even before a first device exists', async () => {
+  const report = diagnostic();
+  report.frames = [];
+  report.counts.frames = 0;
+  report.pairing = [{ action:'pair', status:'partial', errorCode:'PAIR_CONFIRMATION_FAILED', ms:8229, steps:[
+    { phase:'dial', outcome:'ok', route:'local', ms:10, infoType:null, dimensions:null },
+    { phase:'getInfo', outcome:'timeout', route:'local', ms:7000, infoType:'none', dimensions:'unknown' },
+    { phase:'dial', outcome:'ok', route:'relay', ms:24, infoType:null, dimensions:null },
+    { phase:'getInfo', outcome:'invalidDimensions', route:'relay', ms:85, infoType:'frameInfo', dimensions:'invalid' },
+  ] }];
+  for (const language of ['fr','en','nl','de']) {
+    const f = fixture({ language, handle:(call, fallback) => call.route === '/diagnostics' ? { report } : fallback(call) });
+    await f.ui.init();
+    f.ui.switchTab('activity');
+    await f.elements['diagnostic-load'].dispatch('click');
+    const card = f.elements['diagnostic-frames'].children[0];
+    const lines = card.children.map(child => child.textContent);
+    assert(lines.includes(translations[language].diag_partial));
+    assert(lines.includes(translations[language].diag_relay_retry));
+    assert(lines.includes(translations[language].diag_dimensions));
+    assert(lines.includes('PAIR_CONFIRMATION_FAILED'));
+    assert.equal(f.elements['diagnostic-json'].value, serializeDiagnostic(report));
+    f.ui.destroy();
+  }
+});
+
+test('discovery alone is not a LAN dial and an identity mismatch is not presented as a refusal', async () => {
+  const report = diagnostic();
+  report.pairing = [{ action:'pair', status:'failed', errorCode:'WRONG_FRAME', ms:220, steps:[
+    { phase:'mdns', outcome:'notFound', route:'local', ms:10, infoType:null, dimensions:null },
+    { phase:'dial', outcome:'auth', route:'relay', ms:24, infoType:null, dimensions:null },
+  ] }];
+  const f = fixture({ handle:(call, fallback) => call.route === '/diagnostics' ? { report } : fallback(call) });
+  await f.ui.init(); f.ui.switchTab('activity');
+  await f.elements['diagnostic-load'].dispatch('click');
+  const lines = f.elements['diagnostic-frames'].children[0].children.map(c=>c.textContent);
+  assert(lines.includes('errors.wrong_frame'));
+  assert(!lines.includes(translations.fr.diag_relay_retry));
+  assert(!lines.includes(translations.fr.diag_access));
   f.ui.destroy();
 });
 
@@ -1129,4 +1182,174 @@ test('page teardown ignores a late diagnostic response and never creates a downl
   assert.equal(f.elements['diagnostic-preview'].hidden, true);
   assert.equal(f.live.size, 0);
   assert.equal(f.document.body.children.length, 0);
+});
+
+test('send summary names every recipient, honours an explicit defer opt-out and starts the next batch cleanly', async () => {
+  const f = fixture();
+  await f.ui.init();
+  f.elements['send-target'].value = 'group:g';
+  await f.elements['send-target'].dispatch('change');
+  assert.deepEqual(f.elements['recipient-list'].children.map(el=>el.textContent),['Cadre salon','Cadre cuisine']);
+  f.elements['send-caption'].value = 'Privé';
+  f.elements['send-defer'].checked = false;
+  await f.ui.addFiles([file()]);
+  await f.ui.sendSelection();
+  assert.equal(f.calls.find(c=>c.route==='/uploads/finish').body.defer,false);
+  assert.equal(f.elements['send-target'].value,'');
+  assert.equal(f.elements['send-caption'].value,'');
+  assert.equal(f.elements['send-defer'].checked,true);
+  assert.match(f.elements['send-progress-text'].textContent,/1\/1/);
+  f.ui.destroy();
+});
+
+test('a recipient change between selection and the frozen server snapshot stops before all uploads', async () => {
+  const f = fixture({ handle:(c,next)=>c.route==='/transfers/start'
+    ? {batchId:'test',targets:[{frameId:'a'},{frameId:'c'}]} : next(c) });
+  await f.ui.init();
+  await f.ui.addFiles([file()]);
+  f.elements['send-target'].value = 'group:g';
+  await f.ui.sendSelection();
+  assert.equal(f.ui.stats().items,1);
+  assert.equal(f.elements['send-target'].value,'');
+  assert.equal(f.calls.some(c=>c.route.startsWith('/uploads')),false);
+  assert.match(f.elements['send-error'].textContent,/destinataires/);
+  assert.equal(f.elements['send-progress-title'].textContent, translations.fr.send_stopped);
+  assert.equal(f.calls.filter(c=>c.route==='/transfers/finish').length,1);
+  f.ui.destroy();
+});
+
+test('HEIC conversion uses a bounded device-local JPEG canvas when a decoder is available', async () => {
+  const f=fixture();
+  await f.ui.init();
+  let closed=0, rendered;
+  f.window.createImageBitmap=async()=>({ width:4000,height:3000,close:()=>closed++ });
+  const original=f.document.createElement;
+  f.document.createElement = tag => tag!=='canvas' ? original(tag) : {
+    getContext:()=>({fillRect(){},drawImage(_image,_x,_y,width,height){rendered=[width,height];}}),
+    toBlob(done,type){done(new Blob([jpeg],{type}));}
+  };
+  await f.ui.addFiles([file('portrait.heic',Buffer.from('synthetic'),'image/heic')]);
+  assert.equal(f.ui.stats().items,1);
+  assert.deepEqual(rendered,[3200,2400]);
+  assert.equal(closed,1);
+  assert.equal(f.calls.some(c=>c.method==='POST'),false);
+  assert.match(f.elements['send-selection'].children[0].children[1].children[0].textContent,/portrait.jpg/);
+  f.ui.destroy();
+});
+
+test('duplicate group names are refused and editing a second group disarms deletion of the first', async () => {
+  const f = fixture();
+  await f.ui.init();
+  f.elements['group-name'].value='  FAMILLE   ';
+  await f.elements['group-form'].dispatch('submit');
+  assert.equal(f.elements['group-error'].textContent,translations.fr.group_duplicate);
+  assert.ok(!f.calls.some(c=>c.route==='/groups/save'));
+  const rows=f.elements['group-list'].children;
+  await rows[0].children[2].children[1].dispatch('click');
+  assert.match(f.elements['group-remove-title'].textContent,/Famille/);
+  assert.match(f.elements['group-remove-members'].textContent,/Cadre salon/);
+  await rows[1].children[2].children[0].dispatch('click');
+  assert.equal(f.elements['group-remove-panel'].hidden,true);
+  await f.elements['group-remove-confirm'].dispatch('click');
+  assert.ok(!f.calls.some(c=>c.route==='/groups/delete'));
+  f.ui.destroy();
+});
+
+test('activity shows capacity, filters waiting rows, scopes cancel to one photo, and explicitly retries a frame', async () => {
+  const f=fixture({handle:(call,next)=>{
+    if(call.route==='/transfers/history')return {
+      jobs:[{id:'one',status:'waiting',expiresAt:'2026-12-16T12:00:00Z',results:[
+        {frameId:'a',name:'Salon',status:'waiting',nextRetryAt:'2026-12-15T14:00:00Z'},
+        {frameId:'b',name:'Cuisine',status:'succeeded'}
+      ]},{id:'two',status:'failed',results:[]}],
+      deferred:{jobs:1,bytes:1024*1024,maxJobs:4,maxBytes:16*1024*1024}
+    };
+    if(call.route==='/transfers/cancel') return {cancelled:1};
+    if(call.route==='/transfers/retry') return {scheduled:2};
+    return next(call);
+  }});
+  await f.ui.init();
+  await f.ui.loadActivity();
+  assert.match(f.elements['activity-capacity'].textContent,/1\/4.*1\/16/);
+  f.elements['activity-filter'].value='waiting';
+  await f.elements['activity-filter'].dispatch('change');
+  const cards=f.elements['activity-list'];
+  assert.equal(cards.children.length,1);
+  for (const [action,route,expected] of [
+    [0,'/transfers/retry',{frameId:'a'}],
+    [1,'/transfers/cancel',{frameId:'a',jobId:'one'}],
+  ]) {
+    const row=cards.children[0].children.at(-1).children[0];
+    assert.match(row.children[2].textContent,/Prochaine/);
+    await row.children.at(-2).children[action].dispatch('click');
+    assert.ok(!f.calls.some(c=>c.route===route));
+    const review=row.children.at(-1);
+    assert.match(review.children[0].textContent,/Salon/);
+    await review.children.at(-1).dispatch('click');
+    assert.deepEqual(f.calls.find(c=>c.route===route).body,expected);
+  }
+  f.ui.destroy();
+});
+
+test('removing the final picture forgets the target, previous caption and persistence consent',async()=>{
+  const f=fixture();await f.ui.init();f.elements['send-target'].value='group:g';f.elements['send-caption'].value='Private';
+  await f.ui.addFiles([file()]);const row=f.elements['send-selection'].children[0];
+  await row.children[2].children.at(-1).dispatch('click');
+  assert.equal(f.ui.stats().items,0);
+  assert.equal(f.elements['send-target'].value,'');assert.equal(f.elements['send-caption'].value,'');assert.equal(f.elements['send-persist'].checked,false);f.ui.destroy();
+});
+test('a definite pre-admission refusal keeps the editable source and stops this batch',async()=>{
+ const f=fixture({handle:(c,next)=>c.route==='/uploads/finish'?{rejected:true,code:'QUEUE_FULL'}:next(c)});
+ await f.ui.init();f.elements['send-target'].value='frame:a';await f.ui.addFiles([file()]);await f.ui.sendSelection();
+ assert.equal(f.ui.stats().items,1);assert.equal(f.live.size,1);assert.equal(f.elements['send-progress-title'].textContent,translations.fr.send_stopped);
+ assert.equal(f.calls.filter(c=>c.route==='/uploads/finish').length,1);f.ui.destroy();
+});
+test('members with the same name keep their labels independently of server order',async()=>{
+ const f=fixture();for(const x of f.frames)x.name='Salon';await f.ui.init();const label=f.window.frameoDisplayName(f.frames[1]);
+ assert.notEqual(label,f.window.frameoDisplayName(f.frames[0]));f.frames.reverse();assert.equal(f.window.frameoDisplayName(f.frames[0]),label);f.ui.destroy();
+});
+test('history can find a single job by the Flow reference even within the same second',async()=>{
+ const f=fixture({handle:(c,next)=>c.route==='/transfers/history'?{jobs:['abcd2345','ef012345'].map(id=>({id,createdAt:'2026-01-01T10:00:03Z',status:'succeeded',results:[]}))}:next(c)});
+ await f.ui.init();await f.ui.loadActivity();const search=f.elements['activity-search'];search.value='ABCD2345';await search.dispatch('input');
+ assert.equal(f.elements['activity-list'].children.length,1);f.ui.destroy();
+});
+test('empty startup explains how to add a frame and offers a refresh after pairing',async()=>{
+ const f=fixture({handle:(c,next)=>c.route==='/gallery/frames'?{frames:[]}:next(c)});
+ await f.ui.init();assert.equal(f.elements['send-form'].hidden,true);assert.equal(f.elements['first-use'].hidden,false);
+ const reads=()=>f.calls.filter(c=>c.route==='/gallery/frames').length;
+ const before=reads();await f.elements['first-refresh'].dispatch('click');assert.ok(reads()>before);f.ui.destroy();
+});
+
+test('manual persistence is opt-in per batch and unavailable storage cannot enable it',async()=>{
+ for(const availability of [true,false]){
+ const f=fixture({handle:async(c,next)=>c.route==='/gallery/frames'?{...await next(c),deferred:{persistenceAvailable:availability}}:next(c)});
+ await f.ui.init();f.elements['send-target'].value='frame:a';await f.ui.addFiles([file()]);
+ assert.equal(f.elements['persist-block'].hidden,!availability);assert.equal(f.elements['send-persist'].checked,false);
+ f.elements['send-persist'].checked=true;await f.ui.sendSelection();
+ assert.equal(f.calls.find(c=>c.route==='/transfers/start').body.persist===true,availability);
+ assert.equal(f.elements['send-persist'].checked,false);assert.equal(f.elements['new-send'].hidden,false);
+ await f.elements['new-send'].dispatch('click');assert.equal(f.elements['send-progress'].hidden,true);f.ui.destroy();
+ }
+});
+test('offline warning supports an explicit split without sending the remainder',async()=>{
+ const f=fixture({handle:async(c,next)=>c.route==='/gallery/frames'?{frames:[{id:'a',available:false,name:'Salon'}],deferred:{jobs:3,maxJobs:4,bytes:10240,maxBytes:16777216}}:next(c)});
+ await f.ui.init();f.elements['send-target'].value='frame:a';await f.ui.addFiles([file('a.jpg'),file('b.jpg')]);
+ assert.equal(f.elements['send-submit'].disabled,true);await f.ui.sendSelection();
+ assert.ok(!f.calls.some(c=>c.route==='/transfers/start'));await f.elements['send-split'].dispatch('click');
+ assert.equal(f.calls.filter(c=>c.route==='/uploads/finish').length,1);assert.equal(f.ui.stats().items,1);f.ui.destroy();
+});
+test('favourites select a group without uploading or bypassing membership review',async()=>{
+ const f=fixture();f.groups[0].favourite=true;await f.ui.init();assert.equal(f.elements.favourites.hidden,false);
+ await f.elements['quick-groups'].children[0].dispatch('click');assert.equal(f.elements['send-target'].value,'group:g');
+ assert.equal(f.elements['recipient-list'].children.length,2);assert.ok(!f.calls.some(c=>c.method==='POST'));f.ui.destroy();
+});
+
+test('a persisted page resumes with working tab navigation', async () => {
+  const f=fixture();
+  await f.ui.init();
+  await f.window.dispatch('pagehide',{persisted:true});
+  await f.window.dispatch('pageshow',{persisted:true});
+  await f.elements['tab-activity'].dispatch('click');
+  assert.equal(f.ui.stats().activeTab,'activity');
+  f.ui.destroy();
 });

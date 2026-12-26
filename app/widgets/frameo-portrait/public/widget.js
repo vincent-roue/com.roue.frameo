@@ -14,8 +14,8 @@
       timeout_title: 'Le chargement prend trop de temps', timeout_hint: 'Le cadre n’a pas répondu à temps. Vous pouvez réessayer.',
       next: 'Changer la photo', retry: 'Réessayer', loading: 'Chargement…', photo_alt: 'Photo du cadre Frameo',
       no_frame_title: 'Choisissez votre cadre', no_frame_hint: 'Sélectionnez un cadre photo dans les réglages du widget.',
-      send_title: 'Mode envoi seul', send_hint: 'Dans les réglages du cadre dans Homey, choisissez « Envoyer et gérer les photos ».',
-      permission_title: 'Consultation à autoriser', permission_hint: 'Sur le cadre : Paramètres → Mes amis, choisissez le nom d’expéditeur défini pour Homey et autorisez la consultation des photos.',
+      send_title: 'Mode envoi seul', send_hint: "Dans Homey, choisissez « Envoyer et consulter sans modifier » sur la fiche du cadre.",
+      permission_title: 'Consultation à autoriser', permission_hint: "Sur le cadre, ouvrez Mes amis et autorisez l’expéditeur Homey à consulter les photos.",
       empty_title: 'Aucune photo visible', empty_hint: 'Ajoutez une photo ou rendez-la visible dans le diaporama du cadre, puis réessayez.',
       offline_title: 'Cadre indisponible', offline_hint: 'Vérifiez sa connexion, puis réessayez.',
       busy_title: 'Opération en cours', busy_hint: 'Une opération est en cours. Réessayez dans un instant.',
@@ -26,8 +26,8 @@
       timeout_title: 'Loading took too long', timeout_hint: 'The frame did not respond in time. You can try again.',
       next: 'Change photo', retry: 'Try again', loading: 'Loading…', photo_alt: 'Photo from the Frameo frame',
       no_frame_title: 'Choose your frame', no_frame_hint: 'Select a photo frame in the widget settings.',
-      send_title: 'Send-only mode', send_hint: 'In the frame’s settings in Homey, choose “Send and manage photos”.',
-      permission_title: 'Viewing access needed', permission_hint: 'On the frame: Settings → My friends, choose the sender name configured for Homey and allow viewing photos.',
+      send_title: 'Send-only mode', send_hint: "In Homey, select “Send photos and browse only” for this frame.",
+      permission_title: 'Viewing access needed', permission_hint: "On the frame, open My friends and let the Homey sender view photos.",
       empty_title: 'No visible photos', empty_hint: 'Add a photo or make one visible in the frame’s slideshow, then try again.',
       offline_title: 'Frame unavailable', offline_hint: 'Check its connection, then try again.',
       busy_title: 'Operation in progress', busy_hint: 'An operation is in progress. Try again in a moment.',
@@ -38,8 +38,8 @@
       timeout_title: 'Het laden duurt te lang', timeout_hint: 'De fotolijst reageerde niet op tijd. Je kunt het opnieuw proberen.',
       next: 'Andere foto', retry: 'Opnieuw proberen', loading: 'Laden…', photo_alt: 'Foto uit de Frameo-fotolijst',
       no_frame_title: 'Kies je fotolijst', no_frame_hint: 'Selecteer een fotolijst in de instellingen van de widget.',
-      send_title: 'Alleen verzenden', send_hint: 'Kies in de instellingen van de fotolijst in Homey voor ‘Foto’s verzenden en beheren’.',
-      permission_title: 'Toegang tot foto’s nodig', permission_hint: 'Op de fotolijst: Instellingen → Mijn vrienden. Kies de afzendernaam die voor Homey is ingesteld en sta het bekijken van foto’s toe.',
+      send_title: 'Alleen verzenden', send_hint: "Kies in Homey bij de fotolijst ‘Verzenden en alleen bekijken’.",
+      permission_title: 'Toegang tot foto’s nodig', permission_hint: "Sta de Homey-afzender op de fotolijst onder ‘Mijn vrienden’ toe foto’s te bekijken.",
       empty_title: 'Geen zichtbare foto’s', empty_hint: 'Voeg een foto toe of maak er een zichtbaar in de diavoorstelling van de fotolijst en probeer het opnieuw.',
       offline_title: 'Fotolijst niet beschikbaar', offline_hint: 'Controleer de verbinding en probeer het opnieuw.',
       busy_title: 'Bewerking bezig', busy_hint: 'Er wordt een bewerking uitgevoerd. Probeer het zo nog eens.',
@@ -50,8 +50,8 @@
       timeout_title: 'Das Laden dauert zu lange', timeout_hint: 'Der Bilderrahmen hat nicht rechtzeitig geantwortet. Versuche es erneut.',
       next: 'Foto wechseln', retry: 'Erneut versuchen', loading: 'Wird geladen…', photo_alt: 'Foto vom Frameo-Bilderrahmen',
       no_frame_title: 'Wähle deinen Bilderrahmen', no_frame_hint: 'Wähle einen Bilderrahmen in den Widget-Einstellungen.',
-      send_title: 'Nur senden', send_hint: 'Wähle in den Einstellungen des Bilderrahmens in Homey „Fotos senden und verwalten“.',
-      permission_title: 'Zugriff zum Ansehen nötig', permission_hint: 'Auf dem Bilderrahmen: Einstellungen → Meine Freunde. Wähle den für Homey eingestellten Absendernamen und erlaube das Ansehen von Fotos.',
+      send_title: 'Nur senden', send_hint: "Wähle in Homey für den Rahmen „Senden und nur ansehen“.",
+      permission_title: 'Zugriff zum Ansehen nötig', permission_hint: "Erlaube auf dem Rahmen unter „Meine Freunde“ dem Homey-Absender, Fotos anzusehen.",
       empty_title: 'Keine sichtbaren Fotos', empty_hint: 'Füge ein Foto hinzu oder mache eines in der Diashow des Bilderrahmens sichtbar und versuche es erneut.',
       offline_title: 'Bilderrahmen nicht verfügbar', offline_hint: 'Prüfe die Verbindung und versuche es erneut.',
       busy_title: 'Vorgang läuft', busy_hint: 'Ein Vorgang läuft gerade. Versuche es gleich noch einmal.',
@@ -136,14 +136,22 @@
       });
     }
     function galleryChanged(value) {
-      if (destroyed || !value || value.id !== deviceId || typeof value.mediaId !== 'string') return;
-      const affected = value.mediaId === currentMediaId;
+      if (!destroyed && value?.id === deviceId && value.change === 'revalidate') {
+        if (value.mediaId && value.mediaId !== currentMediaId) return;
+        stopRotation(); clearPhoto(); showState('loading');
+        if (!visible()) revalidateOnShow = true;
+        else if (!busy) void request(false);
+        return;
+      }
+      if (destroyed || !value || value.id !== deviceId || (value.change !== 'invalidate' && typeof value.mediaId !== 'string')) return;
+      if (value.change === 'visibility' && value.visible === true) return;
+      const affected = value.change === 'invalidate' || value.mediaId === currentMediaId;
       if (!affected && !busy) return;
       generation++; stopRotation();
       for (const done of [...pendingApi]) done({ code: 'ABORTED' });
       busy = false;
       if (affected) { clearPhoto(); showState('error'); }
-      else if (photoUrl) showState('photo');
+      else if (photoUrl) { showState('photo'); scheduleRotation(); }
       else showState('error');
     }
     function t(key) {

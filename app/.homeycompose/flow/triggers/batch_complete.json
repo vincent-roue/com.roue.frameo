@@ -1,0 +1,90 @@
+{
+  "title": {
+    "en": "A photo batch finishes",
+    "fr": "Un lot de photos est terminé",
+    "nl": "Een fotoreeks is voltooid",
+    "de": "Eine Fotoserie wurde abgeschlossen"
+  },
+  "tokens": [
+    {
+      "name": "reference",
+      "type": "string",
+      "title": {
+        "en": "Reference",
+        "fr": "Référence",
+        "nl": "Referentie",
+        "de": "Referenz"
+      }
+    },
+    {
+      "name": "target",
+      "type": "string",
+      "title": {
+        "en": "Destination",
+        "fr": "Destination",
+        "nl": "Bestemming",
+        "de": "Ziel"
+      }
+    },
+    {
+      "name": "status",
+      "type": "string",
+      "title": {
+        "en": "Status",
+        "fr": "Résultat",
+        "nl": "Status",
+        "de": "Status"
+      }
+    },
+    {
+      "name": "photos",
+      "type": "number",
+      "title": {
+        "en": "Photos",
+        "fr": "Photos",
+        "nl": "Foto’s",
+        "de": "Fotos"
+      }
+    },
+    {
+      "name": "succeeded",
+      "type": "number",
+      "title": {
+        "en": "Confirmed deliveries",
+        "fr": "Réceptions confirmées",
+        "nl": "Bevestigd",
+        "de": "Bestätigt"
+      }
+    },
+    {
+      "name": "failed",
+      "type": "number",
+      "title": {
+        "en": "Failed deliveries",
+        "fr": "Envois échoués",
+        "nl": "Mislukt",
+        "de": "Fehlgeschlagen"
+      }
+    },
+    {
+      "name": "uncertain",
+      "type": "number",
+      "title": {
+        "en": "Unconfirmed deliveries",
+        "fr": "Réceptions incertaines",
+        "nl": "Onbevestigd",
+        "de": "Unbestätigt"
+      }
+    },
+    {
+      "name": "cancelled",
+      "type": "number",
+      "title": {
+        "fr": "Envois annulés",
+        "en": "Cancelled deliveries",
+        "de": "Abgebrochene Sendungen",
+        "nl": "Geannuleerde verzendingen"
+      }
+    }
+  ]
+}

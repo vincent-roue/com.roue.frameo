@@ -275,13 +275,10 @@ func (c *conn) handshakeAny(m mode, allowed []Key, longPK, longSK *Key, props []
 // watchCtx closes nc when ctx is cancelled, so a blocked read or write fails
 // promptly. The returned function stops the watcher.
 func watchCtx(ctx context.Context, nc net.Conn) func() {
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = nc.Close()
-		case <-done:
-		}
-	}()
-	return func() { close(done) }
+	// Dial cancels its shared context immediately after a winner returns.
+	// Detach atomically before handing over the socket. A goroutine selecting
+	// between two closed channels could otherwise pick cancellation even
+	// when its stop signal came first.
+	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
+	return func() { stop() }
 }

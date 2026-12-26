@@ -20,7 +20,8 @@ class FrameoGroups {
     this.groups = saved.groups.map(value => {
       if (!UUID.test(value?.id || '') || seen.has(value.id) || !publicName(value.name) || !Array.isArray(value.frameIds) || value.frameIds.length > 64 || value.frameIds.some(id => typeof id !== 'string' || !PEER.test(id))) throw coded('GROUP_INVALID');
       seen.add(value.id);
-      return { id: value.id, name: publicName(value.name), frameIds: [...new Set(value.frameIds.map(id => id.toLowerCase()))] };
+      return { id: value.id, name: publicName(value.name), frameIds: [...new Set(value.frameIds.map(id => id.toLowerCase()))],
+        ...(value.favourite === true ? { favourite: true } : {}) };
     });
   }
   async list() { await this.ready; return { groups: clone(this.groups) }; }
@@ -42,7 +43,7 @@ class FrameoGroups {
     this.writes = task;
     return task;
   }
-  save({ id, name, frameIds } = {}) {
+  save({ id, name, frameIds, favourite } = {}) {
     if ((id !== undefined && !UUID.test(id)) || !publicName(name) || !Array.isArray(frameIds) || frameIds.length > 64 || frameIds.some(peer => typeof peer !== 'string' || !PEER.test(peer))) return Promise.reject(coded('GROUP_INVALID'));
     const peers = [...new Set(frameIds.map(peer => peer.toLowerCase()))];
     const known = new Set(this.app.getDevices().filter(device => !device.stopped).map(device => String(device.getData().id).toLowerCase()));
@@ -51,7 +52,10 @@ class FrameoGroups {
       const index = id ? groups.findIndex(value => value.id === id) : -1;
       if (id && index < 0) throw coded('GROUP_NOT_FOUND');
       if (!id && groups.length >= 32) throw coded('GROUP_LIMIT');
+      const normalized = value => publicName(value).normalize('NFKC').replace(/\s+/gu, ' ').toLowerCase();
+      if (groups.some(g => g.id !== id && normalized(g.name) === normalized(name))) throw coded('GROUP_DUPLICATE');
       const group = { id: id || randomUUID(), name: publicName(name), frameIds: peers };
+      if (favourite === true || (favourite === undefined && groups[index]?.favourite)) group.favourite = true;
       if (index < 0) groups.push(group); else groups[index] = group;
       return { group };
     });

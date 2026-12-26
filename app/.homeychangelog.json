@@ -1,4 +1,28 @@
 {
+  "0.17.0": {
+    "en": "Retry an accepted friend link without a new code. Improved connection checks, anonymous diagnostics, read-only gallery and delivery tracking. Offline sends can retry for 48 hours. Check Activity before resending.",
+    "fr": "Vérifiez un lien accepté sans nouveau code. Connexion améliorée, diagnostic anonymisé, galerie en consultation seule et suivi des livraisons. Relances possibles pendant 48 h. Vérifiez Activité avant de renvoyer.",
+    "nl": "Controleer een geaccepteerde koppeling zonder nieuwe code. Verbeterde verbinding, anonieme diagnose, alleen-lezen galerij en verzendstatus. Opnieuw proberen kan tot 48 uur. Controleer Activiteit voor je opnieuw verzendt.",
+    "de": "Prüfe eine bestätigte Freundschaft ohne neuen Code. Verbesserte Verbindung, anonyme Diagnose, Galerie mit Lesezugriff und Versandstatus. Erneute Versuche sind bis zu 48 Stunden möglich. Prüfe vor dem erneuten Versand die Aktivitäten."
+  },
+  "0.16.2": {
+    "fr": "Gérez vos cadres et vos groupes directement dans Homey. Améliorations de la galerie, du suivi des photos et des relances.",
+    "en": "Manage your frames and groups directly in Homey. Improvements to the gallery, photo tracking and retries.",
+    "nl": "Beheer je lijsten en groepen rechtstreeks in Homey. Verbeteringen aan de galerij, fotostatus en nieuwe pogingen.",
+    "de": "Bilderrahmen und Gruppen direkt in Homey verwalten. Verbesserungen bei Galerie, Fotostatus und erneuten Versuchen."
+  },
+  "0.16.0": {
+    "fr": "Favoris, vérification des destinataires, sauvegarde facultative des attentes et suivi des relances. Améliorations de la galerie, de la réparation et des widgets.",
+    "en": "Favourite groups, recipient review, optional saved pending deliveries and retry tracking. Gallery, repair and widget improvements.",
+    "nl": "Favorieten, ontvangers controleren, optioneel opslaan van wachtende foto’s en opvolging van nieuwe pogingen. Verbeterde galerij, herstel en widgets.",
+    "de": "Favoriten, Empfängerprüfung, optionale Speicherung ausstehender Fotos und Anzeige erneuter Versuche. Verbesserte Galerie, Reparatur und Widgets."
+  },
+  "0.15.0": {
+    "en": "Support updated frames, retry pending photos, view-only gallery, safer pairing and easier multi-frame management.",
+    "fr": "Compatibilité avec les cadres mis à jour, reprise des envois en attente, galerie en lecture seule, appairage et gestion de plusieurs cadres simplifiés.",
+    "nl": "Ondersteuning voor bijgewerkte lijsten, wachtende foto’s opnieuw verzenden, galerij met alleen-lezen en eenvoudiger koppelen en beheren.",
+    "de": "Aktualisierte Rahmen, erneuter Versand wartender Fotos, schreibgeschützte Galerie und einfachere Kopplung und Verwaltung."
+  },
   "0.14.1": {
     "en": "Added support for Linux AMD64 on Homey Self-Hosted Server and automatic engine selection. Updated widget previews and the photo frame image for the App Store.",
     "fr": "Ajout de la prise en charge Linux AMD64 pour Homey Self-Hosted Server et de la sélection automatique du moteur. Mise à jour des aperçus des widgets et de la photo du cadre pour la boutique.",

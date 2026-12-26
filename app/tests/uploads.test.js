@@ -43,6 +43,43 @@ async function uploaded(f, bytes = PNG, mime = 'image/png') {
   return result;
 }
 
+test('two confirmed refusals release both upload slots immediately and cannot later be admitted by a repeated finish', async t => {
+  const f = await fixture(t);
+  const uploads = f.app.uploads;
+  for (let i = 0; i < 8; i++) f.app.transfers.runtime.set(i, { job: { results: [] }, retryAt: null });
+  const first = await uploaded(f), second = await uploaded(f);
+  const refused = { rejected: true, code: 'QUEUE_FULL' };
+  assert.deepEqual(await Promise.all([uploads.finish(first), uploads.finish(second)]), [refused, refused]);
+  assert.equal(uploads.stats().sessions, 0);
+  assert.equal(uploads.stats().bytes, 0);
+  f.app.transfers.runtime.clear();
+  assert.deepEqual(await uploads.finish(first), refused);
+  assert.deepEqual(await uploads.abort(first), { aborted: true });
+  const third = await uploaded(f);
+  const { jobId } = await uploads.finish(third);
+  assert.equal((await f.app.transfers.waitFor(jobId)).status, 'succeeded');
+  assert.deepEqual(f.calls, ['send']);
+});
+
+test('an expired batch is a confirmed rejection, an ambiguous transport failure is never retried', async t => {
+  const f = await fixture(t), uploads = f.app.uploads;
+  const first = await uploaded(f);
+  await f.app.transfers.finishBatch(f.batch.batchId);
+  assert.deepEqual(await uploads.finish(first), { rejected: true, code: 'TRANSFER_BATCH_EXPIRED' });
+  assert.equal(uploads.stats().sessions, 0);
+  f.batch = await f.app.transfers.start({ frameId: A });
+  const second = await uploaded(f);
+  let submissions = 0;
+  f.app.transfers.enqueueUploadedFile = async () => { submissions++; throw new Error('test connection loss'); };
+  await assert.rejects(uploads.finish(second));
+  await assert.rejects(uploads.finish(second));
+  assert.deepEqual(await uploads.abort(second), { aborted: false });
+  assert.equal(submissions, 1);
+  f.advance(TTL_MS + 1);
+  await uploads.sweep();
+  assert.equal(uploads.stats().sessions, 0);
+});
+
 test('upload chunks stay private and never send before explicit finish; repeated finish returns the exact same job', async t => {
   const f = await fixture(t); const { uploadId, chunkBytes } = await uploaded(f);
   assert.equal(chunkBytes, 196608); assert.deepEqual(f.calls, []);

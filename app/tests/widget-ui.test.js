@@ -50,7 +50,7 @@ class FakeClock {
   }
 }
 
-function setup({ settings = { frame: { id: PEER, name: 'Mon cadre' }, format: 'square' }, language = 'fr', navigatorLanguage,
+function setup({ factory = create, settings = { frame: { id: PEER, name: 'Mon cadre' }, format: 'square' }, language = 'fr', navigatorLanguage,
   handler = async () => photo(), translate = key => key, clock = new FakeClock(), hidden = false, intersections = false, fixedFormat = 'square', requestTimeoutMs } = {}) {
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const document = new Element();
@@ -81,7 +81,7 @@ function setup({ settings = { frame: { id: PEER, name: 'Mon cadre' }, format: 's
     async api(method, route, body) { const call = { method, route, body }; calls.push(call); return handler(call); },
     popup: () => assert.fail('Widget must not open authorization or pairing'),
   };
-  const ui = create({ Homey, document, window, language, format: fixedFormat, requestTimeoutMs });
+  const ui = factory({ Homey, document, window, language, format: fixedFormat, requestTimeoutMs });
   return { ui, elements, window, document, calls, ready, created, revoked, liveUrls, clock, observers, events,
     async setVisible(visible) { document.hidden = !visible; document.visibilityState = visible ? 'visible' : 'hidden'; await document.dispatch('visibilitychange'); await tick(); },
     async intersect(visible) { for (const observer of observers) observer.callback([{ target: observer.target, isIntersecting: visible, intersectionRatio: visible ? 1 : 0 }]); await tick(); },
@@ -418,3 +418,59 @@ test('an event during a request fences late pixels and a later explicit retry ca
   stale.resolve(photo({ mediaId: '1' })); await tick();
   assert.equal(f.elements.photo.src, current); assert.equal(f.created.length, 1); f.ui.destroy();
 });
+
+for (const fixedFormat of ['square', 'compact', 'portrait']) {
+  const directory = fixedFormat === 'square' ? 'frameo' : 'frameo-' + fixedFormat;
+  const { create: factory } = require('../widgets/' + directory + '/public/widget');
+  test(directory + ' keeps the current photo and resumes rotation after another photo changes during a request', async () => {
+    const pending = deferred();
+    let counter = 0;
+    const f = setup({ factory, fixedFormat, settings: autoSettings(),
+      handler: () => ++counter === 2 ? pending.promise : photo({ mediaId: String(counter) }) });
+    await f.ui.init(); f.decode();
+    const current = f.elements.photo.src;
+    const changed = f.events.get('gallery.changed');
+    await f.clock.advance(60000);
+    assert.equal(f.calls.length, 2);
+    changed({ id: PEER, mediaId: '2', change: 'visibility', visible: false });
+    pending.resolve(photo({ mediaId: '2' })); await tick();
+    assert.equal(f.elements.photo.src, current);
+    assert.equal(f.elements.widget.dataset.state, 'photo');
+    assert.equal(f.created.length, 1);
+    await f.clock.advance(59999);
+    assert.equal(f.calls.length, 2);
+    await f.clock.advance(1);
+    assert.equal(f.calls.length, 3);
+    assert.deepEqual(f.calls[2], { method: 'POST', route: '/next', body: { deviceId: PEER } });
+    f.decode();
+    assert.notEqual(f.elements.photo.src, current);
+    assert.deepEqual(f.revoked, [current]);
+    f.ui.destroy();
+  });
+
+  test(directory + ' removes stale pixels and ignores late replies on access loss, visibility change or deletion', async () => {
+    for (const change of [{ change: 'invalidate' }, { change: 'visibility', mediaId: '1', visible: false }, { change: 'delete', mediaId: '1' }]) {
+      const pending = deferred();
+      const f = setup({ factory, fixedFormat, settings: autoSettings(), handler: call => call.method === 'GET' ? photo() : pending.promise });
+      await f.ui.init(); f.decode();
+      const current = f.elements.photo.src;
+      const changed = f.events.get('gallery.changed');
+      changed({ id: 'cd'.repeat(32), ...change });
+      changed({ id: PEER });
+      assert.equal(f.elements.widget.dataset.state, 'photo');
+      await f.clock.advance(60000);
+      assert.equal(f.calls.length, 2);
+      changed({ id: PEER, ...change });
+      changed({ id: PEER, ...change });
+      pending.resolve(photo({ mediaId: '1' })); await tick();
+      assert.equal(f.elements.widget.dataset.state, 'error');
+      assert.equal(f.elements.photo.hidden, true);
+      assert.equal(f.elements['next-photo'].disabled, false);
+      assert.equal(f.liveUrls.size, 0);
+      assert.deepEqual(f.revoked, [current]);
+      await f.clock.advance(86400000);
+      assert.equal(f.calls.length, 2);
+      f.ui.destroy();
+    }
+  });
+}

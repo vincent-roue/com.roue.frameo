@@ -1,0 +1,13 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "Retry now",
+    "fr": "Réessayer maintenant",
+    "nl": "Nu opnieuw proberen",
+    "de": "Jetzt erneut versuchen"
+  },
+  "getable": false,
+  "setable": true,
+  "uiComponent": "button",
+  "icon": "/assets/icons/frameo-refresh.svg"
+}

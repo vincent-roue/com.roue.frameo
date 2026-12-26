@@ -94,6 +94,7 @@ type response struct {
 	Result any            `json:"result,omitempty"`
 	Config *config.Config `json:"config,omitempty"`
 	Error  *publicError   `json:"error,omitempty"`
+	Trace  phaseTrace     `json:"trace,omitempty"`
 }
 
 // Keep the private identity in this field only. No error formats an upstream
@@ -176,7 +177,12 @@ func execute(req request, deps dependencies) response {
 		return failure("INVALID_ACCESS", "Choose either photo viewing or photo management access.")
 	}
 	if req.Operation == "pair" && !codePattern.MatchString(req.Code) {
-		return failure("INVALID_CODE", "Enter the current numeric friend code shown on the frame.")
+		r := failure("INVALID_CODE", "Enter the current numeric friend code shown on the frame.")
+		r.Trace = phaseTrace{{Phase: "pair", Outcome: "invalidCode"}}
+		return r
+	}
+	if req.Operation == "pair" && req.Peer != "" && !keyPattern.MatchString(req.Peer) {
+		return failure("INVALID_REQUEST", "The expected frame identifier is invalid.")
 	}
 	var mediaID int64
 	if req.Operation == "getMedia" || req.Operation == "deleteMedia" || req.Operation == "setMediaVisible" || req.Operation == "displayMedia" {
@@ -259,6 +265,9 @@ func execute(req request, deps dependencies) response {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	if req.Operation == "info" {
+		return readInformation(ctx, req, cfg, peer, deps)
+	}
 	policy := policyForOperation(req.Operation, mediaID)
 	if req.VideoThumbnail {
 		policy.videoThumbnail = true
@@ -279,16 +288,6 @@ func execute(req request, deps dependencies) response {
 	}
 	if req.Operation == "permission" {
 		return requestFramePermission(ctx, client, peer, route, req.Access)
-	}
-	if req.Operation == "info" {
-		info, err := client.GetInfo(ctx)
-		if err != nil {
-			return networkFailure(err)
-		}
-		if !validInfo(info) {
-			return failure("INVALID_FRAME_RESPONSE", "The frame returned incomplete information.")
-		}
-		return response{OK: true, Result: infoResult(peer, info, route)}
 	}
 	id, err := client.SendPhoto(ctx, frameo.Photo{
 		Path: req.Path, Extension: extension, Caption: req.Caption,
@@ -812,7 +811,9 @@ func validatedConfig(saved *config.Config) (*config.Config, error) {
 	return &copy, nil
 }
 
-func pairFrame(ctx context.Context, req request, cfg *config.Config, deps dependencies) response {
+func pairFrame(ctx context.Context, req request, cfg *config.Config, deps dependencies) (out response) {
+	var tr phaseTrace
+	defer func() { out.Trace = tr }()
 	if cfg == nil {
 		id, err := deps.identity()
 		if err != nil {
@@ -826,37 +827,46 @@ func pairFrame(ctx context.Context, req request, cfg *config.Config, deps depend
 	if len(cfg.Frames) >= maxFrames {
 		return failure("FRAME_LIMIT", "The maximum number of paired frames has been reached.")
 	}
+	start := time.Now()
 	peer, err := deps.pair(ctx, cfg, req.Code)
+	if err == nil && (peer == (sdg.PeerID{}) || req.Peer != "" && !strings.EqualFold(req.Peer, peer.String())) {
+		tr.add(phase("pair", "", start, sdg.ErrKeyMismatch))
+		return failure("WRONG_FRAME", "The paired frame is not the selected frame.")
+	}
+	tr.add(phase("pair", "", start, err))
 	if err != nil {
 		return networkFailure(err)
 	}
 	key := peer.String()
+	if other, ok := cfg.Frames[key]; ok && !strings.EqualFold(other.PeerID, key) {
+		return failure("INVALID_CONFIG", "A different frame already uses the saved entry.")
+	}
+	name := "Frameo"
 	for previous, f := range cfg.Frames {
-		if strings.EqualFold(f.PeerID, key) && previous != key {
+		if strings.EqualFold(f.PeerID, key) {
+			// A temporary confirmation failure during repair must not discard
+			// the last known name of a previously working frame.
+			name = safeFrameName(f.Name)
 			delete(cfg.Frames, previous)
 			if cfg.DefaultFrame == previous {
 				cfg.DefaultFrame = key
 			}
 		}
 	}
-	cfg.Frames[key] = config.Frame{PeerID: key, Name: "Frameo", PairedAt: time.Now().UTC()}
+	cfg.Frames[key] = config.Frame{PeerID: key, Name: name, PairedAt: time.Now().UTC()}
 	if cfg.DefaultFrame == "" {
 		cfg.DefaultFrame = key
 	}
-	partial := func() response {
+	// Keep the full code exchange deadline, but never spend its entire
+	// remaining budget waiting on a silent frame after a successful link.
+	readCtx, stop := context.WithTimeout(ctx, 25*time.Second)
+	defer stop()
+	info, route, err := confirmInfo(readCtx, req, cfg, peer, deps, &tr)
+	if err != nil || !validInfo(info) {
 		r := failure("PAIR_CONFIRMATION_FAILED", "The friend link was created, but the frame has not confirmed its information. Retry the connection.")
 		r.Config = cfg
 		r.Result = map[string]any{"paired": true, "confirmed": false, "peer": key}
 		return r
-	}
-	client, route, err := deps.connect(ctx, cfg, peer, req.Network)
-	if err != nil {
-		return partial()
-	}
-	defer client.Close()
-	info, err := client.GetInfo(ctx)
-	if err != nil || !validInfo(info) {
-		return partial()
 	}
 	item := cfg.Frames[key]
 	item.Name = safeFrameName(info.GetName())
@@ -1008,6 +1018,7 @@ type inboundPolicy struct {
 	maxMessage     int
 	sendAttempt    *atomic.Bool
 	videoThumbnail bool
+	probe          *infoProbe
 }
 
 func policyForOperation(operation string, mediaID int64) inboundPolicy {
@@ -1056,6 +1067,15 @@ func (t *boundedTransport) Send(ctx context.Context, message []byte) error {
 			t.policy.sendAttempt.Store(true)
 		}
 	}
+	if probe := t.policy.probe; probe != nil && len(message) >= 8 && binary.BigEndian.Uint32(message[4:8]) == frameo.TypeClientInfo {
+		// Respect the operation deadline even for a reply sent by the reader.
+		start := time.Now()
+		intro, stop := context.WithTimeout(probe.ctx, time.Second)
+		defer stop()
+		err := t.Transport.Send(intro, message)
+		probe.introducedName(start, err)
+		return err
+	}
 	return t.Transport.Send(ctx, message)
 }
 
@@ -1072,8 +1092,8 @@ func (t *boundedTransport) Recv(ctx context.Context) ([]byte, error) {
 		if t.received > t.policy.maxSession || len(message) > frameo.MaxMessage {
 			return t.reject(sdg.ErrMessageTooLarge)
 		}
-		if len(message) < 8 || binary.BigEndian.Uint32(message[:4]) != 18 {
-			return t.reject(errors.New("invalid frame response"))
+		if len(message) < 8 || !frameo.ValidInboundPrefix(binary.BigEndian.Uint32(message[:4])) {
+			return t.reject(sdg.ErrProtocol)
 		}
 		if binary.BigEndian.Uint32(message[4:8]) == uint32(frameo.TypeMultiPartMessage) {
 			message, err = t.addPart(message[8:])
@@ -1082,6 +1102,11 @@ func (t *boundedTransport) Recv(ctx context.Context) ([]byte, error) {
 			}
 			if message == nil {
 				continue
+			}
+		}
+		if probe := t.policy.probe; probe != nil {
+			if err := probe.received(int32(binary.BigEndian.Uint32(message[4:8])), message[8:]); err != nil {
+				return t.reject(err)
 			}
 		}
 		if err := t.validateMessage(message); err != nil {
@@ -1152,12 +1177,12 @@ func (t *boundedTransport) addPart(payload []byte) ([]byte, error) {
 		}
 		copy(message[int(index)*adapterChunkSize:], chunk)
 	}
-	if len(message) < 8 || binary.BigEndian.Uint32(message[:4]) != 18 {
+	if len(message) < 8 || !frameo.ValidInboundPrefix(binary.BigEndian.Uint32(message[:4])) {
 		return nil, errors.New("invalid reassembled frame")
 	}
 	kind := int32(binary.BigEndian.Uint32(message[4:8]))
 	allowed := (t.policy.operation == "getMedia" && (kind == frameo.TypeMedia || kind == frameo.TypeMediaDataSegment)) ||
-		((t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia") && kind == frameo.TypeAllMediaMetaData)
+		((t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia" || t.policy.operation == "setMediaVisible") && kind == frameo.TypeAllMediaMetaData)
 	if !allowed {
 		return nil, sdg.ErrMessageTooLarge
 	}
@@ -1199,7 +1224,7 @@ func countMetadataItems(payload []byte) error {
 func (t *boundedTransport) validateMessage(message []byte) error {
 	kind := int32(binary.BigEndian.Uint32(message[4:8]))
 	payload := message[8:]
-	if (t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia") && kind == frameo.TypeAllMediaMetaData {
+	if (t.policy.operation == "listMedia" || t.policy.operation == "deleteMedia" || t.policy.operation == "displayMedia" || t.policy.operation == "setMediaVisible") && kind == frameo.TypeAllMediaMetaData {
 		return countMetadataItems(payload)
 	}
 	if t.policy.operation != "getMedia" {
@@ -1277,6 +1302,9 @@ func (t *boundedTransport) validateMessage(message []byte) error {
 }
 
 func newFrameClient(p frameo.Transport, cfg *config.Config, policy inboundPolicy) *frameo.Client {
+	if policy.probe != nil {
+		policy.probe.attached = true
+	}
 	return frameo.NewClient(&boundedTransport{Transport: p, policy: policy}, &frameo.Options{Logger: quietLog, Name: cfg.ClientName})
 }
 
@@ -1310,38 +1338,27 @@ func connectFrame(ctx context.Context, cfg *config.Config, peer sdg.PeerID, netw
 	if err != nil {
 		return nil, "", err
 	}
-	if network != "relay" {
-		look, stopLook := context.WithTimeout(ctx, 2*time.Second)
-		found, localErr := mdns.Lookup(look, sdg.LocalService, func(instance string) bool {
-			return sdg.IsLocalInstance(instance, peer)
-		}, &mdns.Options{Logger: quietLog})
-		stopLook()
-		if localErr == nil {
-			if addr, ok := found.Addr(); ok {
-				dial, stopDial := context.WithTimeout(ctx, 5*time.Second)
-				p, e := sdg.DialLocal(dial, sdg.Endpoint{Host: addr.String(), Port: found.Port}, peer, id, sdg.LocalProtocol, gridOptions())
-				stopDial()
-				localErr = e
-				if e == nil {
-					return newFrameClient(p, cfg, policyFromContext(ctx)), "local", nil
-				}
-			} else {
-				localErr = mdns.ErrNotFound
+	// Both SDG handshakes authenticate the selected peer, even if an mDNS
+	// instance or a forwarded relay tunnel resolves to the wrong host.
+	return connectVia(ctx, cfg, network, frameRoutes{
+		lookup: func(look context.Context) (mdns.Service, error) {
+			return mdns.Lookup(look, sdg.LocalService, func(instance string) bool { return sdg.IsLocalInstance(instance, peer) }, &mdns.Options{Logger: quietLog})
+		},
+		local: func(dial context.Context, ep sdg.Endpoint) (frameo.Transport, error) {
+			return sdg.DialLocal(dial, ep, peer, id, sdg.LocalProtocol, gridOptions())
+		},
+		relay: func(dial context.Context) (frameo.Transport, error) {
+			g, err := dialGrid(dial, cfg)
+			if err != nil {
+				return nil, err
 			}
-		}
-		if network == "local" {
-			return nil, "", localErr
-		}
-	}
-	g, err := dialGrid(ctx, cfg)
-	if err != nil {
-		return nil, "", err
-	}
-	p, err := g.Connect(ctx, peer, sdg.FrameoProtocol)
-	if err != nil {
-		_ = g.Close()
-		return nil, "", err
-	}
-	go func() { <-p.Done(); _ = g.Close() }()
-	return newFrameClient(p, cfg, policyFromContext(ctx)), "relay", nil
+			p, err := g.Connect(dial, peer, sdg.FrameoProtocol)
+			if err != nil {
+				_ = g.Close()
+				return nil, err
+			}
+			go func() { <-p.Done(); _ = g.Close() }()
+			return p, nil
+		},
+	})
 }

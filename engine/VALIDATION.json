@@ -1,22 +1,19 @@
 {
-  "version": "0.14.1",
+  "version": "0.17.0",
   "toolchain": "go1.27.3",
   "binaries": [
     {
       "platform": "linux/arm64",
       "path": "bin/homey-frameo-linux-arm64",
-      "sha256": "174d807792fccc5c2dcaa512d04430fc7a8500daebbbba39d7d507f3ebf7ad3d"
+      "sha256": "9edc4d2ecf92eba614c716d2bf446cbd18687f8b5f473361db9465ce542a9059"
     },
     {
       "platform": "linux/amd64",
       "path": "bin/homey-frameo-linux-amd64",
-      "sha256": "56eb45b5283707c7e07e5f6452bc402e3478eeae6e5957df6b7bd5d0ed61b2d8"
+      "sha256": "f8b47f7a904d6807c0a1c820c41b463aae59024980a56161d8fb551242a123b1"
     }
   ],
-  "basis": "The unchanged ARM64 engine was previously exercised on Homey Pro (2023) with a Pexar PX-110. The Linux AMD64 build uses the same source with CGO disabled. An actual Linux AMD64 startup check runs in GitHub Actions. A complete frame session on Homey Self-Hosted Server remains untested.",
-  "candidateChecks": "Homey publish-level package validation, JavaScript runtime-selection tests and native Go protocol tests.",
-  "windowsTestExceptions": [
-    "TestCreateMakesAnIdentity (POSIX permissions)",
-    "TestDialKeepsPinging (50 ms fake-grid RTT threshold)"
-  ]
+  "basis": "Bounded authenticated frame confirmation. ARM64 and AMD64 compiled from the same sources. Simulated frames only for this release. See README for prior hardware experience.",
+  "candidateChecks": "Go adapter and protocol tests, JavaScript regressions, simulated Homey entry points, package validation and archive inspection.",
+  "windowsTestExceptions": []
 }

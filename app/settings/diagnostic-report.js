@@ -1,7 +1,7 @@
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.FrameoDiagnosticReport = factory();
-})(typeof window === 'object' ? window : globalThis, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./diagnostic-spec'));
+  else root.FrameoDiagnosticReport = factory(root.FrameoDiagnosticSpec);
+})(typeof window === 'object' ? window : globalThis, function (spec) {
   'use strict';
 
   const MAX_BYTES = 128 * 1024;
@@ -24,49 +24,7 @@
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/.test(value) &&
     Number.isFinite(Date.parse(value)) &&
     new Date(value).toISOString() === value;
-  const codes = new Set([
-    'TIMEOUT',
-    'ABORTED',
-    'QUEUE_FULL',
-    'BUSY',
-    'FRAME_UNAVAILABLE',
-    'CONNECTION_FAILED',
-    'CONNECTION_REFUSED',
-    'AUTHENTICATION_FAILED',
-    'PERMISSION_REQUIRED',
-    'PERMISSION_DENIED',
-    'PERMISSION_TIMEOUT',
-    'PERMISSION_NOT_GRANTED',
-    'MEDIA_NOT_FOUND',
-    'MEDIA_TOO_LARGE',
-    'IMAGE_FORMAT_UNSUPPORTED',
-    'ENGINE_NOT_READY',
-    'ENGINE_CONFIG_INVALID',
-    'SEND_UNVERIFIED',
-    'DELETE_UNVERIFIED',
-    'VISIBILITY_UNVERIFIED',
-    'PAIRING_CODE_INVALID',
-    'PAIRING_FAILED',
-    'UNKNOWN_ERROR',
-    'URL_INVALID',
-    'IMAGE_TOO_LARGE',
-    'INVALID_IMAGE',
-    'DOWNLOAD_FAILED',
-    'FRAME_UNKNOWN',
-    'SEND_UNCONFIRMED',
-    'TRANSFER_CANCELLED',
-    'TRANSFER_RESTART_QUEUED',
-    'TRANSFER_RESTART_RUNNING',
-    'TRANSFER_JOURNAL_FAILED',
-    'TRANSFER_BATCH_EXPIRED',
-    'TRANSFER_NOT_FOUND',
-    'UPLOAD_INVALID',
-    'UPLOAD_NOT_FOUND',
-    'UPLOAD_OFFSET_INVALID',
-    'UPLOAD_INCOMPLETE',
-    'UPLOAD_LIMIT',
-    'UPLOAD_FAILED',
-  ]);
+  const codes = new Set(spec.codes);
   const code = (value) => typeof value === 'string' && codes.has(value);
   const object = (shape) => (value) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -82,23 +40,15 @@
   const counts = object({
     queued: integer,
     running: integer,
+    waiting: integer,
     succeeded: integer,
     failed: integer,
     uncertain: integer,
     partial: integer,
+    cancelled: integer,
   });
   const operation = object({
-    operation: choice(
-      'probe',
-      'pair',
-      'info',
-      'permission',
-      'send',
-      'listMedia',
-      'getMedia',
-      'deleteMedia',
-      'setMediaVisible',
-    ),
+    operation: choice(...spec.operations),
     count: integer,
     failed: integer,
     lastMs: duration,
@@ -110,13 +60,29 @@
   });
   const frame = object({
     frame: integer,
-    connection: choice('local', 'relay', 'unknown'),
-    mode: choice('send', 'manage', 'unknown'),
+    lastSuccessfulRoute: choice('local', 'relay', 'unknown'),
+    lastSuccessfulCheckAt: nullable(time),
+    mode: choice('send', 'view', 'manage', 'unknown'),
     available: boolean,
+    currentErrorCode: nullable(code),
+    pendingCount: nullable(value => Number.isInteger(value) && value >= 0 && value <= 4),
+    retryMinutes: nullable(value => Number.isInteger(value) && value >= 1 && value <= 1440),
+    automaticRefresh: object({ enabled: boolean, running:boolean, nextCheckAt:nullable(time) }),
     grants: object({ view: boolean, manage: boolean, backup: boolean, sharePairing: boolean }),
   });
+  const elapsed = max => value => Number.isInteger(value) && value >= 0 && value <= max;
+  const step = object({
+    phase: choice(...spec.phases), outcome: choice(...spec.outcomes), ms: elapsed(spec.maxStepMs),
+    route: nullable(choice(...spec.routes)), infoType: nullable(choice(...spec.infoTypes)),
+    dimensions: nullable(choice(...spec.dimensions)),
+  });
+  const attempt = object({
+    action: choice('pair', 'resume'), status: choice('confirmed', 'partial', 'failed'),
+    errorCode: nullable(code), ms: elapsed(spec.maxAttemptMs), steps: array(step, spec.maxSteps),
+  });
   const schema = object({
-    schemaVersion: choice(1),
+    schemaVersion: choice(3),
+    pairing: array(attempt, spec.maxAttempts),
     generatedAt: time,
     versions: object({
       app: version,
@@ -134,7 +100,7 @@
       platform: choice(null, 'local', 'cloud'),
       platformVersion: integer,
       os: choice(null, 'linux', 'darwin', 'win32'),
-      architecture: choice(null, 'arm64', 'x64', 'arm', 'ia32'),
+      architecture: choice(null, 'arm64', 'amd64', 'x64', 'arm', 'ia32'),
       ready: boolean,
       stopping: boolean,
       errorCode: nullable(code),
@@ -187,7 +153,7 @@
       available: boolean,
       durationWindowMaxSamples: choice(32),
       sampleIntervalMs: integer,
-      operations: array(operation, 9),
+      operations: array(operation, 10),
     }),
     errors: object({
       counts: array(object({ code, count: integer }), 10),
@@ -203,12 +169,15 @@
   function serialize(report) {
     if (!schema(report)) throw Error('DIAGNOSTIC_INVALID');
     const records =
+      report.pairing.length +
       report.frames.length +
       report.performance.operations.length +
       report.errors.counts.length +
       report.errors.recent.length;
     if (records > 50) throw Error('DIAGNOSTIC_INVALID');
     const text = JSON.stringify(report, null, 2);
+    // Defend the final output too, including a non-enumerable toJSON hook.
+    if (!schema(JSON.parse(text))) throw Error('DIAGNOSTIC_INVALID');
     // Every permitted string is ASCII: JSON length is its UTF-8 byte length.
     if (text.length > MAX_BYTES) throw Error('DIAGNOSTIC_INVALID');
     return text;

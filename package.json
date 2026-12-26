@@ -1,6 +1,6 @@
 {
   "name": "frameo-homey-source",
-  "version": "0.14.1",
+  "version": "0.17.0",
   "private": true,
   "license": "GPL-3.0-or-later",
   "engines": {

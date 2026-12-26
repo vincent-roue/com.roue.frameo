@@ -1,9 +1,9 @@
 {
-  "appVersion": "0.14.1",
+  "appVersion": "0.17.0",
   "verifiedAgainst": [
     "app/bin/homey-frameo-linux-arm64",
     "app/bin/homey-frameo-linux-amd64",
-    "frameo-0.14.1-local.tar.gz",
+    "frameo-0.17.0-local.tar.gz",
     "vendor/unframeo"
   ],
   "sourceMethod": "Byte-for-byte copies from the exact-version Go module cache and matching installed Go toolchain.",
@@ -135,12 +135,12 @@
     {
       "platform": "linux/arm64",
       "path": "bin/homey-frameo-linux-arm64",
-      "sha256": "174d807792fccc5c2dcaa512d04430fc7a8500daebbbba39d7d507f3ebf7ad3d"
+      "sha256": "9edc4d2ecf92eba614c716d2bf446cbd18687f8b5f473361db9465ce542a9059"
     },
     {
       "platform": "linux/amd64",
       "path": "bin/homey-frameo-linux-amd64",
-      "sha256": "56eb45b5283707c7e07e5f6452bc402e3478eeae6e5957df6b7bd5d0ed61b2d8"
+      "sha256": "f8b47f7a904d6807c0a1c820c41b463aae59024980a56161d8fb551242a123b1"
     }
   ]
 }

@@ -1,6 +1,7 @@
 'use strict';
 const Homey = require('homey');
 const { FrameoEngine } = require('./lib/frameo-engine');
+const { safeCode } = require('./lib/pairing-diagnostics');
 const { FrameoGallery } = require('./lib/frameo-gallery');
 const { PreviewCache } = require('./lib/device-preview');
 const { FrameoWidget } = require('./lib/frameo-widget');
@@ -13,7 +14,7 @@ const { FrameoDisplayPhotos } = require('./lib/frameo-display-photos');
 const ERROR_KEYS = Object.freeze({
   ENGINE_NOT_READY: 'errors.not_ready', ENGINE_CONFIG_INVALID: 'errors.not_ready',
   UNSUPPORTED_RUNTIME: 'errors.unsupported_runtime',
-  FRAME_UNAVAILABLE: 'errors.frame_unavailable', FRAME_UNKNOWN: 'errors.frame_unavailable',
+  FRAME_UNAVAILABLE: 'errors.frame_unavailable', FRAME_UNKNOWN: 'errors.frame_unavailable', IDENTITY_CONFLICT: 'errors.identity_conflict',
   BUSY: 'errors.busy', QUEUE_FULL: 'errors.busy', TIMEOUT: 'errors.timeout', ABORTED: 'errors.aborted',
   URL_INVALID: 'errors.url_invalid', IMAGE_TOO_LARGE: 'errors.image_too_large',
   IMAGE_FORMAT_UNSUPPORTED: 'errors.image_invalid', DOWNLOAD_FAILED: 'errors.download_failed',
@@ -24,7 +25,7 @@ const ERROR_KEYS = Object.freeze({
   TRANSFER_CANCELLED: 'errors.transfer_cancelled', TRANSFER_JOURNAL_FAILED: 'errors.transfer_journal_failed',
   DISPLAY_PHOTO_NOT_FOUND: 'errors.display_photo_not_found', DISPLAY_UNVERIFIED: 'gallery.errors.display_uncertain',
   MEDIA_NOT_FOUND: 'errors.display_media_missing', PERMISSION_REQUIRED: 'gallery.errors.permission',
-  ACCESS_MODE_SEND: 'gallery.errors.send_only', CONNECTION_FAILED: 'errors.frame_unavailable',
+  ACCESS_MODE_SEND: 'gallery.errors.send_only', CONNECTION_FAILED: 'errors.frame_unavailable', CONNECTION_REFUSED: 'errors.frame_refused',
 });
 
 module.exports = class FrameoApp extends Homey.App {
@@ -35,7 +36,7 @@ module.exports = class FrameoApp extends Homey.App {
     this.activeTransfer = false;
     this.permissionTask = null;
     this.stopping = false;
-    this.engine = new FrameoEngine({ homey: this.homey });
+    this.engine = new FrameoEngine({ homey: this.homey, pairingLog: line => this.log(line) });
     this.gallery = new FrameoGallery(this);
     this.displayPhotos = new FrameoDisplayPhotos(this);
     this.displayPhotos.ready.catch(() => this.log('Saved Frameo display photos could not be loaded.'));
@@ -52,10 +53,11 @@ module.exports = class FrameoApp extends Homey.App {
       this.runtimeStatus.engine = probe;
       this.log('Frameo engine ready.');
     }).catch(error => {
-      this.runtimeStatus.error = error.code || 'ENGINE_NOT_READY';
+      this.runtimeStatus.error = safeCode(error?.code || 'ENGINE_NOT_READY');
       this.log('Frameo engine unavailable:', this.runtimeStatus.error);
     });
     await this.readyPromise;
+    if (this.runtimeStatus.ready) this.transfers.scheduleRetry();
   }
   registerWidgets() {
     const suggestFrames = async query => {
@@ -64,7 +66,7 @@ module.exports = class FrameoApp extends Homey.App {
       try { devices = this.getDevices(); } catch { return []; }
       const search = typeof query === 'string' ? query.trim().slice(0, 80).toLocaleLowerCase() : '';
       return devices.map(device => ({ id: device.getData().id,
-        name: String(device.getName() || 'Frameo').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 100) }))
+        name: this.displayName(device) }))
         .filter(frame => typeof frame.id === 'string' && /^[a-f0-9]{64}$/i.test(frame.id) && frame.name.toLocaleLowerCase().includes(search))
         .slice(0, 20);
     };
@@ -88,8 +90,16 @@ module.exports = class FrameoApp extends Homey.App {
   registerFlows() {
     this.photoReceived = this.homey.flow.getDeviceTriggerCard('photo_received');
     this.photoFailed = this.homey.flow.getDeviceTriggerCard('photo_failed');
+    this.photoCancelled = this.homey.flow.getDeviceTriggerCard('photo_cancelled');
     this.mediaDetected = this.homey.flow.getDeviceTriggerCard('media_detected');
     this.frameBackOnline = this.homey.flow.getDeviceTriggerCard('frame_back_online');
+    this.frameOffline = this.homey.flow.getDeviceTriggerCard('frame_offline');
+    this.pendingChanged = this.homey.flow.getDeviceTriggerCard('pending_changed');
+    this.batchComplete = this.homey.flow.getTriggerCard?.('batch_complete');
+    this.homey.flow.getActionCard('retry_pending').registerRunListener(async ({device}) => {
+      try { await device.retryPending({ fromFlow: true }); return true; } catch (error) { throw this.localizedError(error); }
+    });
+    this.homey.flow.getConditionCard('photos_waiting').registerRunListener(async ({device}) => device.pendingCount() > 0);
     const display = this.homey.flow.getActionCard('display_saved_photo');
     display.registerArgumentAutocompleteListener('photo', async (query, args) => {
       const frameId = args?.device?.getData?.()?.id;
@@ -121,7 +131,9 @@ module.exports = class FrameoApp extends Homey.App {
       card.registerArgumentAutocompleteListener('group', async query => {
         const search = typeof query === 'string' ? query.trim().slice(0, 80).toLocaleLowerCase() : '';
         return (await this.groups.list()).groups.filter(group => group.name.toLocaleLowerCase().includes(search))
-          .map(group => ({ id: group.id, name: group.name }));
+          .map(group => ({ id: group.id, name: group.name, ...(group.frameIds?.length ? { description: group.frameIds.map(id => {
+            try { return this.displayName(this.getDevice(id)); } catch { return '…'; }
+          }).join(', ').slice(0, 180) } : {}) }));
       });
       card.registerRunListener(async args => {
         await this.queueGroupTransfer(args.group?.id, kind, kind === 'url' ? args.url : args.droptoken, args); return true;
@@ -138,11 +150,19 @@ module.exports = class FrameoApp extends Homey.App {
       }
     });
   }
-  async pairFrame(code, senderName = 'Homey', mode = 'send') {
+  async onBatchComplete(report) {
+    if (this.stopping || !this.batchComplete) return;
+    await this.batchComplete.trigger({ reference: report.id, target: report.targetName || '', status: report.status,
+      photos: report.photoCount, succeeded: report.summary.succeeded, failed: report.summary.failed,
+      cancelled: report.summary.cancelled || 0, uncertain: report.summary.uncertain });
+  }
+  async pairFrame(code, senderName = 'Homey', mode = 'send', options = {}) {
     await this.waitUntilReady();
-    const frame = await this.engine.pair(code, { name: senderName });
+    const { onConfirmed, ...pairOptions } = options;
+    const frame = await this.engine.pair(code, { name: senderName, ...pairOptions });
+    onConfirmed?.(frame);
     return { name: frame.name, data: { id: frame.peer }, store: { peer: frame.peer, access_mode_initialized: true },
-      settings: { sender_name: senderName, photo_access_mode: mode === 'manage' ? 'manage' : 'send' } };
+      settings: { sender_name: senderName, photo_access_mode: ['view', 'manage'].includes(mode) ? mode : 'send' } };
   }
   async transfer(device, kind, source, args = {}) {
     return this.queueTransfer(device, kind, source, args);
@@ -165,6 +185,22 @@ module.exports = class FrameoApp extends Homey.App {
   }
   async drainTransfers() { return this.transfers.drain(); }
   getDevices() { return this.homey.drivers.getDriver('frameo').getDevices(); }
+  displayName(device) {
+    const sanitize = v => String(v || 'Frameo').replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,80) || 'Frameo';
+    const base = d => sanitize(d.getName());
+    const canonical = d => base(d).normalize('NFKC').toLowerCase().replace(/\s+/gu,' ');
+    const peers = this.getDevices().filter(d => canonical(d) === canonical(device));
+    if (peers.length < 2) return base(device);
+    const alias = d => String(d.getSetting?.('display_alias') || '').trim().slice(0,32);
+    const value = alias(device);
+    if (value && peers.filter(x => alias(x).normalize('NFKC').toLowerCase() === value.normalize('NFKC').toLowerCase()).length === 1)
+      return base(device).slice(0,64) + ' · ' + sanitize(value);
+    const suffix = d => require('node:crypto').createHash('sha256').update('frame-label:' + d.getData().id).digest('hex').toUpperCase();
+    const code = suffix(device);
+    let len = 5;
+    while (len < 16 && peers.some(d => d.getData().id !== device.getData().id && suffix(d).slice(0,len) === code.slice(0,len))) len++;
+    return base(device) + ' · #' + code.slice(0,len);
+  }
   getDevice(id) {
     const device = this.getDevices().find(item => item.getData().id === id);
     if (!device) throw new Error(this.homey.__('errors.frame_unavailable'));
@@ -177,7 +213,8 @@ module.exports = class FrameoApp extends Homey.App {
       uploads: this.uploads?.stats() || { sessions: 0, bytes: 0, maxBytes: 16 * 1024 * 1024 },
       mediaIndex: this.engine.mediaIndexStats?.() || null,
       performance: this.engine.performanceStats?.() || null,
-      pendingTransfers: this.transferQueue.length + Number(this.activeTransfer),
+      pendingTransfers: this.transfers?.runtime?.size ?? (this.transferQueue.length + Number(this.activeTransfer)),
+      waiting: this.transfers?.pendingCount?.() || 0,
       devices: this.getDevices().map(device => device.publicStatus()) };
   }
   async onUninit() {

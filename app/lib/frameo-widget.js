@@ -38,12 +38,12 @@ class FrameoWidget {
     return device;
   }
 
-  guard(device, id) {
+  guard(device, id, recheck = false) {
     if (this.app.stopping || device.stopped || device.preview?.closed) throw this.fail('ABORTED');
     if (this.device(id) !== device) throw this.fail('WIDGET_DEVICE_INVALID');
     if (device.stopped !== false || !device.preview || typeof device.preview.load !== 'function' || typeof device.preview.refresh !== 'function') throw this.fail('ENGINE_NOT_READY');
-    if (device.accessMode() !== 'manage') throw this.fail('ACCESS_MODE_SEND');
-    if (device.lastInfo?.mayView !== true) throw this.fail('PERMISSION_REQUIRED');
+    if (!['view', 'manage'].includes(device.accessMode())) throw this.fail('ACCESS_MODE_SEND');
+    if (device.lastInfo?.mayView !== true && !(recheck && device.lastInfo?.mayView === false)) throw this.fail('PERMISSION_REQUIRED');
   }
 
   busy(device) {
@@ -59,34 +59,36 @@ class FrameoWidget {
       value.width > 2048 || value.height > 2048 || value.width * value.height > 4000000) {
       throw this.fail('IMAGE_FORMAT_UNSUPPORTED');
     }
-    const rawName = device.getName();
+    const rawName = this.app.displayName?.(device) || device.getName();
     const name = typeof rawName === 'string'
-      ? Array.from(rawName.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[a-f0-9]{64}/gi, '…').trim()).slice(0, 80).join('') : '';
+      ? Array.from(rawName.replace(/[\u0000-\u001f\u007f]/g, '').replace(/[a-f0-9]{64}/gi, '…').trim()).slice(0, 100).join('') : '';
     return { name: name || 'Frameo', mediaId: value.mediaId, mime: 'image/jpeg', data: buffer.toString('base64'),
       width: value.width, height: value.height, bytes: buffer.length };
   }
 
-  async ready(deviceId) {
+  async ready(deviceId, recheck = false) {
     if (this.app.stopping) throw this.fail('ABORTED');
     // Validate the selection before waiting or invoking any device work.
     const device = this.device(deviceId);
     await this.app.waitUntilReady();
-    this.guard(device, deviceId);
+    this.guard(device, deviceId, recheck);
     return device;
   }
 
   prepare(device, id, changePhoto = false) {
     if (this.pending.has(device)) return this.pending.get(device);
-    this.guard(device, id);
+    this.guard(device, id, changePhoto);
     // Another authenticated widget can already be preparing
     // this same one-photo preview. Reuse it before examining its info lock.
     if (!device.preview.loadingPromise) this.busy(device);
     const task = Promise.resolve().then(async () => {
-      this.guard(device, id);
+      this.guard(device, id, changePhoto);
       if (!device.preview.loadingPromise) this.busy(device);
-      // Initial reads use the normal cache/failure backoff. Only an explicit
-      // next action forces a new selection after the previous one completed.
-      const value = await (changePhoto ? device.preview.refresh() : device.preview.load());
+      // Reusing pixels still requires a current grant and a visible ID.
+      // An explicit retry may check a previous refusal, never request rights.
+      const value = await (changePhoto
+        ? device.preview.refresh({ recheck: device.lastInfo?.mayView === false })
+        : device.preview.load({ revalidate: true }));
       this.guard(device, id);
       if (!device.preview.isCurrent(value)) throw this.fail('ABORTED');
       return this.content(device, value);
@@ -100,14 +102,14 @@ class FrameoWidget {
       const device = await this.ready(deviceId);
       if (this.pending.has(device)) return this.pending.get(device);
       const cached = this.app.previewCache?.get(device.peer());
-      if (cached) return this.content(device, cached);
+      if (cached && !device.preview.isCurrent(cached)) throw this.fail('IMAGE_FORMAT_UNSUPPORTED');
       return this.prepare(device, deviceId);
     });
   }
 
   async next({ deviceId } = {}) {
     return this.safe(async () => {
-      const device = await this.ready(deviceId);
+      const device = await this.ready(deviceId, true);
       return this.prepare(device, deviceId, true);
     });
   }

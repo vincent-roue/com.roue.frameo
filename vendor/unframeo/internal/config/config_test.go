@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -47,8 +48,14 @@ func TestCreateMakesAnIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if perm := st.Mode().Perm(); perm != 0o600 {
-		t.Errorf("permissions are %o, want 600", perm)
+	// Windows reports the read-only attribute through these bits, not
+	// the Unix owner/group permissions. Keep the 0600 assertion on Unix.
+	if runtime.GOOS != "windows" {
+		if perm := st.Mode().Perm(); perm != 0o600 {
+			t.Errorf("permissions are %o, want 600", perm)
+		}
+	} else if !st.Mode().IsRegular() || st.Mode().Perm()&0o200 == 0 {
+		t.Error("configuration must be a writable regular file")
 	}
 
 	again, err := config.Load(path)

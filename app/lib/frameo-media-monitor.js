@@ -47,6 +47,12 @@ function latestReceipt(items) {
   for (const item of items) if (item.receiveDate && (latest === null || item.receiveDate > latest)) latest = item.receiveDate;
   return latest;
 }
+// Compare the entire gallery independently of the visible slideshow. The
+// digest is order-independent and needs no additional persisted ID list.
+function inventoryHash(items) {
+  return createHash('sha256').update(items.map(item =>
+    [item.mediaId, item.type, item.visible, item.receiveDate].join(':')).sort().join(',')).digest('hex');
+}
 function baselineFor(value, scope) {
   try {
     if (!value || value.version !== 1 || value.scope !== scope || !safeDate(value.checkedAt) ||
@@ -94,7 +100,7 @@ class FrameoMediaMonitor {
   guard(device, state, generation, signal, { permission = true, busy = true } = {}) {
     if (this.closed || this.app.stopping || device.stopped || signal?.aborted || state.generation !== generation) throw coded('ABORTED');
     if (!this.app.getDevices().includes(device)) throw coded('FRAME_UNKNOWN');
-    if (device.accessMode() !== 'manage') throw coded('ACCESS_MODE_SEND');
+    if (!['view', 'manage'].includes(device.accessMode())) throw coded('ACCESS_MODE_SEND');
     if (permission && device.lastInfo?.mayView !== true) throw coded('PERMISSION_REQUIRED');
     if (busy && (this.app.activeTransfer || this.app.transferQueue?.length || this.app.permissionTask || device.operation ||
       device.preview?.loadingPromise || this.app.gallery?.deleting?.has(device.peer()))) throw coded('BUSY');
@@ -135,6 +141,10 @@ class FrameoMediaMonitor {
       this.guard(device, state, generation, combined);
       if (scopeFor(device) !== scope) throw coded('ABORTED');
       const items = normalItems(raw), counts = countItems(items), checkedAt = new Date(this.now()).toISOString(), latestReceivedAt = latestReceipt(items);
+      device.preview?.observeVisibility?.(items.filter(item => item.visible === true && item.type === 'photo').map(item => item.mediaId));
+      const signature = inventoryHash(items);
+      this.app.gallery?.compareInventory?.(device.peer(), signature);
+      this.guard(device, state, generation, combined);
       const added = [], baseline = previous === null; let addedCount = 0;
       if (!baseline) for (const item of items) if (!previous.has(item.mediaId)) {
         addedCount++; if (added.length < MAX_ADDED) added.push({ mediaId: item.mediaId, type: item.type, receiveDate: item.receiveDate });
@@ -188,4 +198,4 @@ class FrameoMediaMonitor {
   }
 }
 
-module.exports = { FrameoMediaMonitor, STORE_KEY, MAX_ITEMS, MAX_STORE_BYTES, MAX_ADDED };
+module.exports = { FrameoMediaMonitor, STORE_KEY, MAX_ITEMS, MAX_STORE_BYTES, MAX_ADDED, inventoryHash, countItems };

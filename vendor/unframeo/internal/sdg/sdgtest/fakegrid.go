@@ -10,7 +10,9 @@ import (
 	"net"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/borje/unframeo/internal/sdg/control"
 	"google.golang.org/protobuf/proto"
@@ -24,6 +26,12 @@ type PeerHandler func(*Tunnel)
 // messages and a relay listener that joins clients to registered devices.
 type Grid struct {
 	Long KeyPair
+
+	// KeepAliveDelay adds a measurable delay to pongs after the initial
+	// handshake. MeasuredPings counts subsequent pings that carry a positive
+	// round trip from an earlier keepalive, not just the first handshake.
+	KeepAliveDelay atomic.Int64 // nanoseconds
+	MeasuredPings  atomic.Uint32
 
 	// RefuseCalls makes every connection request come back refused.
 	RefuseCalls bool
@@ -240,6 +248,12 @@ func (g *Grid) handleControl(t *Tunnel, data []byte) error {
 		var ping control.Ping
 		if err := proto.Unmarshal(body, &ping); err != nil {
 			return fmt.Errorf("grid: ping: %w", err)
+		}
+		if ping.GetSeq() >= 2 && ping.GetDelay() > 0 {
+			g.MeasuredPings.Add(1)
+		}
+		if ping.GetSeq() > 0 {
+			time.Sleep(time.Duration(g.KeepAliveDelay.Load()))
 		}
 		return g.sendControl(t, 5, &control.Pong{Seq: proto.Uint32(ping.GetSeq())})
 

@@ -85,42 +85,56 @@ class FrameoUploads {
   async finish({ uploadId, caption, fit, center, defer } = {}) {
     this.assertOpen(); this.validId(uploadId); await this.sweep();
     const receipt = this.receipts.get(uploadId);
-    if (receipt) return { jobId: receipt.jobId };
+    if (receipt) return receipt.rejected ? { rejected: true, code: receipt.code } : { jobId: receipt.jobId };
     const session = this.sessions.get(uploadId);
     if (!session) throw coded('UPLOAD_NOT_FOUND');
     return this.serial(session, async () => {
       this.assertOpen();
       if (session.jobId) return { jobId: session.jobId };
+      if (session.rejection) return session.rejection;
       if (session.released || session.state !== 'receiving') throw coded('UPLOAD_INVALID');
       if (session.offset !== session.bytes) throw coded('UPLOAD_INCOMPLETE');
       let size;
       try { size = (await fs.stat(session.filename)).size; } catch { throw coded('UPLOAD_FAILED'); }
       if (size !== session.bytes) throw coded('UPLOAD_INCOMPLETE');
-      this.app.transfers.requireBatch(session.batchId);
       session.state = 'finishing';
       const image = { contentType: session.mime, getStream: async () => createReadStream(session.filename) };
       try {
+        this.app.transfers.requireBatch(session.batchId);
         const result = await this.app.transfers.enqueueUploadedFile({ batchId: session.batchId, caption, fit,
-          ...(center === undefined ? {} : { center }), ...(defer === true ? { defer } : {}) }, image,
+          ...(center === undefined ? {} : { center }), ...(typeof defer === 'boolean' ? { defer } : {}) }, image,
           () => this.release(session));
         session.jobId = result.jobId; session.state = 'queued';
-        this.remember(uploadId, result.jobId);
+        this.remember(uploadId, { jobId: result.jobId });
         return { jobId: result.jobId };
-      } catch (error) { if (!session.released) session.state = 'receiving'; throw error; }
+      } catch (error) {
+        // Only these errors are guaranteed to precede admission. Once the
+        // outcome is ambiguous never submit the same upload a second time.
+        if (['QUEUE_FULL', 'TRANSFER_BATCH_EXPIRED', 'GROUP_EMPTY', 'TRANSFER_SOURCE_INVALID',
+          'TRANSFER_TARGET_INVALID', 'TRANSFER_JOURNAL_FAILED'].includes(error?.code)) {
+          session.rejection = { rejected: true, code: error.code };
+          this.remember(uploadId, session.rejection);
+          await this.release(session).catch(() => this.logCleanup());
+          return session.rejection;
+        }
+        if (!session.released) session.state = 'uncertain';
+        throw error;
+      }
     });
   }
-  remember(uploadId, jobId) {
-    this.receipts.set(uploadId, { jobId, expiresAt: this.now() + TTL_MS });
+  remember(uploadId, result) {
+    this.receipts.set(uploadId, { ...result, expiresAt: this.now() + TTL_MS });
     while (this.receipts.size > 32) this.receipts.delete(this.receipts.keys().next().value);
   }
   async abort({ uploadId } = {}) {
     this.assertOpen(); this.validId(uploadId); await this.sweep();
     const receipt = this.receipts.get(uploadId);
-    if (receipt) return { aborted: false, jobId: receipt.jobId };
+    if (receipt) return receipt.rejected ? { aborted: true } : { aborted: false, jobId: receipt.jobId };
     const session = this.sessions.get(uploadId);
     if (!session) return { aborted: true };
     return this.serial(session, async () => {
       if (session.jobId) return { aborted: false, jobId: session.jobId };
+      if (session.state === 'uncertain') return { aborted: false };
       try { await this.release(session); } catch { throw coded('UPLOAD_FAILED'); }
       return { aborted: true };
     });
@@ -139,9 +153,9 @@ class FrameoUploads {
   async sweep() {
     for (const [id, receipt] of this.receipts) if (receipt.expiresAt <= this.now()) this.receipts.delete(id);
     try {
-      await Promise.all([...this.sessions.values()].filter(session => session.state === 'cleanup' || session.state === 'receiving' && session.expiresAt <= this.now())
+      await Promise.all([...this.sessions.values()].filter(session => session.state === 'cleanup' || ['receiving', 'uncertain'].includes(session.state) && session.expiresAt <= this.now())
         .map(session => this.serial(session, async () => {
-          if (session.state === 'cleanup' || session.state === 'receiving' && session.expiresAt <= this.now()) await this.release(session);
+          if (session.state === 'cleanup' || ['receiving', 'uncertain'].includes(session.state) && session.expiresAt <= this.now()) await this.release(session);
         })));
     } catch { throw coded('UPLOAD_FAILED'); }
   }

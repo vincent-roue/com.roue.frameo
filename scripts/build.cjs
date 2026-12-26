@@ -11,7 +11,8 @@ const root = path.resolve(__dirname, '..'), appRoot = path.join(root, 'app');
 let cliPackage;
 try { cliPackage = require.resolve('homey/package.json', { paths: [root] }); }
 catch {
-  const modules = process.env.FRAMEO_TOOLING_DIR || path.resolve(root, '../../audit-geozones/tools/node_modules');
+  const modules = process.env.FRAMEO_TOOLING_DIR;
+  if (!modules) throw new Error('Install the Homey CLI dependency with npm install --ignore-scripts first.');
   const packages = JSON.parse(fs.readFileSync(path.join(modules, '.package-map.json'), 'utf8')).packages;
   const key = Object.keys(packages).find(k => k.startsWith('homey@4.6.0('));
   cliPackage = path.join(modules, packages[key].url, 'package.json');

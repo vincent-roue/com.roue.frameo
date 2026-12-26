@@ -7,6 +7,15 @@ Software Foundation, either version 3 of the License, or (at your option)
 any later version. See the LICENSE file for the full text.
 
 
+Homey adapter changes, 26 December 2026
+---------------------------------------
+
+The Homey integration includes a modified Frameo client, bounds checks,
+compatibility for incoming message prefixes 18 and 20, and a read-only
+connection check with an optional relay retry. See engine/UPSTREAM.json
+in the corresponding source distribution for the list of changes.
+
+
 Third-party code
 ----------------
 

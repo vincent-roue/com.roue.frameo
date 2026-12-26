@@ -81,7 +81,8 @@ test('first authenticated widget view loads exactly one JPEG and later widget vi
   assert.equal(f.images.length, 0, 'Widget requests must not create a native device image');
   assert.deepEqual(f.calls.map(call => call[0]), ['info', 'list', 'preview']);
   assert.deepEqual(await f.widget.state({ deviceId: PEER.toUpperCase() }), first);
-  assert.equal(f.calls.length, 3); assert.equal(f.cache.size, 1); assert.equal(f.cache.bytes, JPEG.length);
+  assert.deepEqual(f.calls.map(call=>call[0]), ['info','list','preview','info','list']);
+  assert.equal(f.cache.size, 1); assert.equal(f.cache.bytes, JPEG.length);
   assert.equal(f.device.preview.cache, f.app.previewCache, 'There must be no second widget image cache');
   assert.equal(f.widget.pending.size, 0);
   const encoded = JSON.stringify(first);
@@ -98,6 +99,29 @@ test('concurrent cache misses and next taps coalesce before the info lock and fe
   assert.deepEqual(results[0], results[1]); assert.deepEqual(results[1], results[2]);
   assert.deepEqual(f.calls.map(call => call[0]), ['info', 'list', 'preview']);
   assert.equal(f.widget.pending.size, 0);
+});
+
+test('manual retry performs just one live check after viewing is enabled and no check during a transfer',async t=>{
+  const f=fixture(t,{mode:'view',mayView:false});
+  await assert.rejects(f.widget.state({deviceId:PEER}),{code:'PERMISSION_REQUIRED'});
+  f.state.mayView=true;
+  f.app.activeTransfer=true;
+  await assert.rejects(f.widget.next({deviceId:PEER}),{code:'BUSY'});
+  assert.equal(f.calls.length,0);
+  f.app.activeTransfer=false;
+  assert.equal((await f.widget.next({deviceId:PEER})).mediaId,'1');
+  assert.deepEqual(f.calls.map(call=>call[0]),['info','list','preview']);
+});
+
+test('a reopened widget checks the current visible IDs before using a cached photo',async t=>{
+  const items = ['1','2'].map(mediaId=>({mediaId,type:'photo',visible:true}));
+  const f=fixture(t,{items});
+  assert.equal((await f.widget.state({deviceId:PEER})).mediaId,'1');
+  items[0].visible=false;
+  assert.equal((await f.widget.state({deviceId:PEER})).mediaId,'2');
+  f.state.mayView=false;
+  await assert.rejects(f.widget.state({deviceId:PEER}),{code:'PERMISSION_REQUIRED'});
+  assert.equal(f.cache.size,0);
 });
 
 test('widget joins an existing authenticated preview load even while its own information check holds the device lock', async t => {
@@ -150,7 +174,7 @@ test('GET cache misses respect failure backoff and a manual next can retry immed
   fail = false;
   const changed = await api.nextPhoto({ homey: f.homey, body: query });
   assert.equal(changed.mime, 'image/jpeg'); assert.equal(f.calls.length, 6);
-  assert.deepEqual(await api.getPhoto({ homey: f.homey, query }), changed); assert.equal(f.calls.length, 6);
+  assert.deepEqual(await api.getPhoto({ homey: f.homey, query }), changed); assert.equal(f.calls.length, 8);
   assert.equal(f.widget.pending.size, 0);
 });
 
@@ -183,7 +207,7 @@ test('mode, grant and initialization are required even if image bytes were previ
   }
 });
 
-test('busy work prevents a new load while already prepared cached bytes remain available', async t => {
+test('busy work prevents new loads and disclosure of unverified cache entries', async t => {
   for (const busy of ['activeTransfer', 'transferQueue', 'permissionTask', 'operation']) {
     const f = fixture(t);
     if (busy === 'operation') f.device.operation = { kind: 'send' };
@@ -193,7 +217,8 @@ test('busy work prevents a new load while already prepared cached bytes remain a
   }
   const cached = fixture(t); const first = await cached.widget.state({ deviceId: PEER });
   cached.app.activeTransfer = true;
-  assert.deepEqual(await cached.widget.state({ deviceId: PEER }), first);
+  await assert.rejects(cached.widget.state({ deviceId: PEER }), { code: 'BUSY' });
+  assert.equal(first.mediaId, '1');
   await assert.rejects(cached.widget.next({ deviceId: PEER }), { code: 'BUSY' }); assert.equal(cached.calls.length, 3);
 });
 
@@ -241,7 +266,9 @@ test('cached output is revalidated and its allowlist excludes native URLs and ar
   const f = fixture(t); f.cache.set(PEER, { buffer: JPEG, mime: 'image/jpeg', width: 1, height: 1,
     private_key: PRIVATE, localUrl: 'http://private.invalid', mediaId: '123', peer: PEER });
   const result = await f.widget.state({ deviceId: PEER });
-  assert.deepEqual(Object.keys(result).sort(), ['bytes', 'data', 'height', 'mediaId', 'mime', 'name', 'width']); assert.deepEqual(f.calls, []);
+  assert.deepEqual(Object.keys(result).sort(), ['bytes', 'data', 'height', 'mediaId', 'mime', 'name', 'width']);
+  assert.equal(result.mediaId, '1');
+  assert.deepEqual(f.calls.map(call => call[0]), ['info', 'list', 'preview']);
 });
 
 test('widget-scoped API forwards only its selected ID to state or next, without adding global endpoints', async t => {

@@ -3,7 +3,7 @@
 The Homey app launches one engine process per operation, with no shell. It sends
 one UTF-8 JSON object to stdin, closes stdin, and reads one JSON response from
 stdout. No diagnostic output belongs on stdout or stderr. The engine never reads
-or writes a configuration file and never contacts the user's NAS.
+or writes a configuration file.
 
 Requests are limited to 512 KiB. Supported operations are `probe`, `pair`, `info`,
 `send`, `permission`, `listMedia`, `getMedia`, `deleteMedia`, `setMediaVisible`,
@@ -25,6 +25,23 @@ but the information request fails, `PAIR_CONFIRMATION_FAILED` returns that
 configuration with `result.paired: true` and `result.confirmed: false`. Persist
 the identity privately and retry `info`; do not present an unconfirmed device as
 ready.
+
+For repair the caller supplies the expected `peer`. A mismatch ends the
+operation before opening a frame session or saving any candidate. A successful
+confirmation requires a matching peer and width and height in 1–16384.
+In automatic mode local discovery is bounded to 2 s and dialing to 5 s.
+An interrupted local information read can use the relay once, with the
+remaining budget. The local read budget is 7 s. No permission request,
+media operation, or pairing code is repeated. A rejected or malformed
+information response does not trigger a retry over the relay.
+
+`pair` and `info` may include an optional top-level `trace` of up to 12
+closed records. Only the initial pairing and its explicit confirmation
+checks are retained in the app diagnostics. Each record contains `phase`,
+`outcome`, elapsed `ms`, and optionally `route`, `infoType`, and `dimensions`.
+An introduction event describes an observed client name response write.
+It cannot prove what the frame displayed. The values accepted by Homey and
+its diagnostic export are defined in `app/settings/diagnostic-spec.js`.
 
 `info` and `send` require a valid saved `config`. They never generate an identity.
 `peer` is the paired frame's 64-character public-key identifier; when omitted,
@@ -203,3 +220,7 @@ Messages are fixed, do not interpolate request data or upstream errors, and
 never include a pairing code, key, or private configuration. Processes exit
 normally after writing such a response. A malformed/missing process response
 is a wrapper error.
+
+## Local 0.15.0 changes
+
+The embedded source retains the upstream base revision in probe responses. The shared reader and both Homey readers accept inbound prefix 18 and 20. The writer emits 18. Fragmented response handling now also covers visibility changes. See engine/UPSTREAM.json and the native regression tests.

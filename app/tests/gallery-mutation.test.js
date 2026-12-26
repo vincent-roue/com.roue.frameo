@@ -49,6 +49,57 @@ test('mutation aborts a matching in-flight preview and late pixels cannot refill
  await rejection;f.state.pixels.resolve(preview);await tick();
  assert.equal(f.app.previewCache.bytes,0);assert.equal(f.widget.pending.size,0);
 });
+
+test('a new gallery list invalidates hidden widget media but revealing another photo keeps the current one',async t=>{
+  const f=fixture(t);
+  f.items[1].visible=false;
+  assert.equal((await f.widget.state({deviceId:PEER})).mediaId,'1');
+  f.items[1].visible=true;await f.gallery.list({id:PEER});
+  assert.equal(f.events.length,0);
+  assert.equal(f.app.previewCache.get(PEER).mediaId,'1');
+  f.items[0].visible=false;const page=await f.gallery.list({id:PEER,type:'video'});
+  assert.equal(page.inventory.total,4);assert.equal(page.total,1);
+  assert.equal(f.app.previewCache.get(PEER),null);
+  assert.equal(f.events[0].value.mediaId,'1');assert.equal(f.events[0].value.visible,false);
+  assert.equal((await f.widget.state({deviceId:PEER})).mediaId,'2');
+});
+
+test('the verified target name cannot change between preview and deletion',async t=>{
+  const f=fixture(t), revision=await f.authorize('1');
+  f.app.displayName=()=> 'Other frame';
+  await assert.rejects(f.gallery.delete({id:PEER,mediaId:'1',revision,confirmation:'delete'}),{code:'GALLERY_STALE'});
+  assert.equal(f.items.length,4);
+});
+
+test('inventory discards an old cursor after external removal of an already hidden medium',async t=>{
+  const {FrameoMediaMonitor} = require('../lib/frameo-media-monitor');
+  const f=fixture(t),store=new Map();
+  f.device.getStoreValue=key=>store.get(key);
+  f.device.setStoreValue=async(key,value)=>store.set(key,value);
+  const monitor=new FrameoMediaMonitor(f.app);
+  t.after(()=>monitor.close());
+  await monitor.check(f.device);
+  const first=await f.gallery.list({id:PEER,limit:1});
+  const cursor=first.nextCursor;
+  assert.equal((await f.gallery.list({id:PEER,limit:1,cursor})).total,4);
+  f.items.pop();
+  assert.equal((await monitor.check(f.device)).counts.total,3);
+  await assert.rejects(f.gallery.list({id:PEER,limit:1,cursor}),{code:'GALLERY_STALE'});
+  assert.deepEqual(f.events.map(({value})=>value.change),['inventory']);
+});
+
+test('a confirmed local deletion immediately marks the summary stale and the next fresh list updates it',async t=>{
+  const f=fixture(t);
+  f.device.publicStatus=()=>({info:f.device.lastInfo,inventory:{checkedAt:'2026-01-01T10:00:00Z',
+    counts:{total:4,photos:2,videos:1,visible:2,hidden:2,visibilityUnknown:0}}});
+  const revision=await f.authorize('1');
+  await f.gallery.delete({id:PEER,mediaId:'1',revision,confirmation:'delete'});
+  assert.equal(f.gallery.frames().frames[0].inventoryStale,true);
+  await f.gallery.list({id:PEER,visibility:'visible'});
+  const frame=f.gallery.frames().frames[0];
+  assert.equal(frame.inventory.total,3); assert.equal(frame.inventory.visible,1);
+  assert.equal(frame.inventoryStale,false);
+});
 test('targeted invalidation leaves a different already-selected in-flight preview intact',async t=>{
  const f=fixture(t);await f.widget.state({deviceId:PEER});f.state.pixels=deferred();
  const pending=f.widget.next({deviceId:PEER});await tick();assert.equal(f.device.preview.loadingMediaId,'2');

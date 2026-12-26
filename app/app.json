@@ -1,8 +1,8 @@
 {
   "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
   "id": "com.roue.frameo",
-  "version": "0.14.1",
-  "source": "https://github.com/vincent-roue/com.roue.frameo/tree/v0.14.1",
+  "version": "0.17.0",
+  "source": "https://github.com/vincent-roue/com.roue.frameo/tree/v0.17.0",
   "homeyCommunityTopicId": 161844,
   "compatibility": ">=12.9.0",
   "sdk": 3,
@@ -143,6 +143,14 @@
     "diagnostics": {
       "method": "GET",
       "path": "/diagnostics"
+    },
+    "transfersRetry": {
+      "method": "POST",
+      "path": "/transfers/retry"
+    },
+    "transfersCancel": {
+      "method": "POST",
+      "path": "/transfers/cancel"
     }
   },
   "contributors": {
@@ -157,6 +165,97 @@
   },
   "flow": {
     "triggers": [
+      {
+        "title": {
+          "en": "A photo batch finishes",
+          "fr": "Un lot de photos est terminé",
+          "nl": "Een fotoreeks is voltooid",
+          "de": "Eine Fotoserie wurde abgeschlossen"
+        },
+        "tokens": [
+          {
+            "name": "reference",
+            "type": "string",
+            "title": {
+              "en": "Reference",
+              "fr": "Référence",
+              "nl": "Referentie",
+              "de": "Referenz"
+            }
+          },
+          {
+            "name": "target",
+            "type": "string",
+            "title": {
+              "en": "Destination",
+              "fr": "Destination",
+              "nl": "Bestemming",
+              "de": "Ziel"
+            }
+          },
+          {
+            "name": "status",
+            "type": "string",
+            "title": {
+              "en": "Status",
+              "fr": "Résultat",
+              "nl": "Status",
+              "de": "Status"
+            }
+          },
+          {
+            "name": "photos",
+            "type": "number",
+            "title": {
+              "en": "Photos",
+              "fr": "Photos",
+              "nl": "Foto’s",
+              "de": "Fotos"
+            }
+          },
+          {
+            "name": "succeeded",
+            "type": "number",
+            "title": {
+              "en": "Confirmed deliveries",
+              "fr": "Réceptions confirmées",
+              "nl": "Bevestigd",
+              "de": "Bestätigt"
+            }
+          },
+          {
+            "name": "failed",
+            "type": "number",
+            "title": {
+              "en": "Failed deliveries",
+              "fr": "Envois échoués",
+              "nl": "Mislukt",
+              "de": "Fehlgeschlagen"
+            }
+          },
+          {
+            "name": "uncertain",
+            "type": "number",
+            "title": {
+              "en": "Unconfirmed deliveries",
+              "fr": "Réceptions incertaines",
+              "nl": "Onbevestigd",
+              "de": "Unbestätigt"
+            }
+          },
+          {
+            "name": "cancelled",
+            "type": "number",
+            "title": {
+              "fr": "Envois annulés",
+              "en": "Cancelled deliveries",
+              "de": "Abgebrochene Sendungen",
+              "nl": "Geannuleerde verzendingen"
+            }
+          }
+        ],
+        "id": "batch_complete"
+      },
       {
         "title": {
           "en": "The frame is reachable again",
@@ -191,6 +290,34 @@
           }
         ],
         "id": "frame_back_online"
+      },
+      {
+        "title": {
+          "en": "The frame becomes unreachable",
+          "fr": "Le cadre devient injoignable",
+          "nl": "De fotolijst wordt onbereikbaar",
+          "de": "Der Rahmen ist nicht mehr erreichbar"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "checked_at",
+            "type": "string",
+            "title": {
+              "en": "Checked at",
+              "fr": "Vérifié à",
+              "nl": "Gecontroleerd op",
+              "de": "Geprüft am"
+            }
+          }
+        ],
+        "id": "frame_offline"
       },
       {
         "title": {
@@ -284,6 +411,62 @@
       },
       {
         "title": {
+          "en": "The number of pending photos changes",
+          "fr": "Le nombre de photos en attente change",
+          "nl": "Het aantal wachtende foto’s verandert",
+          "de": "Die Anzahl wartender Fotos ändert sich"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "count",
+            "type": "number",
+            "title": {
+              "en": "Pending photos",
+              "fr": "Photos en attente",
+              "nl": "Wachtende foto’s",
+              "de": "Wartende Fotos"
+            }
+          }
+        ],
+        "id": "pending_changed"
+      },
+      {
+        "title": {
+          "fr": "L’envoi d’une photo a été annulé",
+          "en": "A photo delivery was cancelled",
+          "de": "Ein Foto wurde abgebrochen",
+          "nl": "Een fotoverzending is geannuleerd"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "tokens": [
+          {
+            "name": "reference",
+            "type": "string",
+            "title": {
+              "en": "Reference",
+              "fr": "Référence",
+              "nl": "Referentie",
+              "de": "Referenz"
+            }
+          }
+        ],
+        "id": "photo_cancelled"
+      },
+      {
+        "title": {
           "en": "A photo could not be sent",
           "fr": "L’envoi d’une photo a échoué",
           "nl": "Een foto kon niet worden verzonden",
@@ -362,6 +545,22 @@
           }
         ],
         "id": "frame_reachable"
+      },
+      {
+        "title": {
+          "en": "There !{{are|are no}} pending photos",
+          "fr": "Il !{{y a des|n’y a pas de}} photos en attente",
+          "nl": "Er !{{zijn|zijn geen}} wachtende foto’s",
+          "de": "Es gibt !{{wartende|keine wartenden}} Fotos"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "id": "photos_waiting"
       }
     ],
     "actions": [
@@ -427,6 +626,22 @@
       },
       {
         "title": {
+          "en": "Retry pending photos now",
+          "fr": "Réessayer maintenant les photos en attente",
+          "nl": "Wachtende foto’s nu opnieuw verzenden",
+          "de": "Wartende Fotos jetzt erneut senden"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=frameo"
+          }
+        ],
+        "id": "retry_pending"
+      },
+      {
+        "title": {
           "en": "Send an image tag to a group",
           "fr": "Envoyer un tag image à un groupe",
           "nl": "Een afbeeldingstag naar een groep verzenden",
@@ -439,10 +654,10 @@
           "de": "[[droptoken]] an [[group]] senden, Bildanpassung [[scale]], Bildunterschrift [[caption]]"
         },
         "hint": {
-          "en": "One JPEG or PNG. Each frame has its own result in Activity. A slow send may continue after this card stops waiting; check Activity before sending again.",
-          "fr": "Un JPEG ou PNG. Chaque cadre a son résultat dans Activité. Un envoi lent peut continuer après la fin de l’attente de cette carte ; consultez Activité avant de renvoyer.",
-          "nl": "Eén JPEG of PNG. Elke fotolijst heeft een eigen resultaat in Activiteit. Een trage verzending kan doorgaan nadat deze kaart stopt met wachten; controleer Activiteit voordat je opnieuw verzendt.",
-          "de": "Ein JPEG oder PNG. Für jeden Rahmen gibt es ein eigenes Ergebnis unter Aktivitäten. Ein langsamer Versand kann weiterlaufen, nachdem diese Karte nicht mehr wartet. Prüfe Aktivitäten vor einem erneuten Versand."
+          "en": "One JPEG or PNG. This action waits 25 seconds. Delivery can continue for up to 48 hours if a frame is offline. Check Activity before resending to avoid duplicates.",
+          "fr": "Un JPEG ou PNG. Cette carte attend 25 secondes. L’envoi peut se poursuivre jusqu’à 48 h si un cadre est hors ligne. Vérifiez Activité avant de renvoyer pour éviter les doublons.",
+          "nl": "Eén JPEG of PNG. De kaart wacht 25 seconden. Bij een offline fotolijst kan de verzending tot 48 uur doorgaan. Controleer Activiteit voordat je opnieuw verzendt om dubbele foto’s te voorkomen.",
+          "de": "Ein JPEG oder PNG. Diese Karte wartet 25 Sekunden. Bei einem offline geschalteten Rahmen kann die Zustellung bis zu 48 Stunden weiterlaufen. Prüfe Aktivitäten vor dem erneuten Versand, um Duplikate zu vermeiden."
         },
         "droptoken": [
           "image"
@@ -516,10 +731,10 @@
           "de": "[[url]] an [[group]] senden, Bildanpassung [[scale]], Bildunterschrift [[caption]]"
         },
         "hint": {
-          "en": "One JPEG or PNG. Each frame has its own result in Activity. A slow send may continue after this card stops waiting; check Activity before sending again.",
-          "fr": "Un JPEG ou PNG. Chaque cadre a son résultat dans Activité. Un envoi lent peut continuer après la fin de l’attente de cette carte ; consultez Activité avant de renvoyer.",
-          "nl": "Eén JPEG of PNG. Elke fotolijst heeft een eigen resultaat in Activiteit. Een trage verzending kan doorgaan nadat deze kaart stopt met wachten; controleer Activiteit voordat je opnieuw verzendt.",
-          "de": "Ein JPEG oder PNG. Für jeden Rahmen gibt es ein eigenes Ergebnis unter Aktivitäten. Ein langsamer Versand kann weiterlaufen, nachdem diese Karte nicht mehr wartet. Prüfe Aktivitäten vor einem erneuten Versand."
+          "en": "One JPEG or PNG. This action waits 25 seconds. Delivery can continue for up to 48 hours if a frame is offline. Check Activity before resending to avoid duplicates.",
+          "fr": "Un JPEG ou PNG. Cette carte attend 25 secondes. L’envoi peut se poursuivre jusqu’à 48 h si un cadre est hors ligne. Vérifiez Activité avant de renvoyer pour éviter les doublons.",
+          "nl": "Eén JPEG of PNG. De kaart wacht 25 seconden. Bij een offline fotolijst kan de verzending tot 48 uur doorgaan. Controleer Activiteit voordat je opnieuw verzendt om dubbele foto’s te voorkomen.",
+          "de": "Ein JPEG oder PNG. Diese Karte wartet 25 Sekunden. Bei einem offline geschalteten Rahmen kann die Zustellung bis zu 48 Stunden weiterlaufen. Prüfe Aktivitäten vor dem erneuten Versand, um Duplikate zu vermeiden."
         },
         "args": [
           {
@@ -600,10 +815,10 @@
           "de": "[[droptoken]] senden, Bildanpassung [[scale]], Bildunterschrift [[caption]]"
         },
         "hint": {
-          "en": "One JPEG or PNG. Each frame has its own result in Activity. A slow send may continue after this card stops waiting; check Activity before sending again.",
-          "fr": "Un JPEG ou PNG. Chaque cadre a son résultat dans Activité. Un envoi lent peut continuer après la fin de l’attente de cette carte ; consultez Activité avant de renvoyer.",
-          "nl": "Eén JPEG of PNG. Elke fotolijst heeft een eigen resultaat in Activiteit. Een trage verzending kan doorgaan nadat deze kaart stopt met wachten; controleer Activiteit voordat je opnieuw verzendt.",
-          "de": "Ein JPEG oder PNG. Für jeden Rahmen gibt es ein eigenes Ergebnis unter Aktivitäten. Ein langsamer Versand kann weiterlaufen, nachdem diese Karte nicht mehr wartet. Prüfe Aktivitäten vor einem erneuten Versand."
+          "en": "One JPEG or PNG. This action waits 25 seconds. Delivery can continue for up to 48 hours if a frame is offline. Check Activity before resending to avoid duplicates.",
+          "fr": "Un JPEG ou PNG. Cette carte attend 25 secondes. L’envoi peut se poursuivre jusqu’à 48 h si un cadre est hors ligne. Vérifiez Activité avant de renvoyer pour éviter les doublons.",
+          "nl": "Eén JPEG of PNG. De kaart wacht 25 seconden. Bij een offline fotolijst kan de verzending tot 48 uur doorgaan. Controleer Activiteit voordat je opnieuw verzendt om dubbele foto’s te voorkomen.",
+          "de": "Ein JPEG oder PNG. Diese Karte wartet 25 Sekunden. Bei einem offline geschalteten Rahmen kann die Zustellung bis zu 48 Stunden weiterlaufen. Prüfe Aktivitäten vor dem erneuten Versand, um Duplikate zu vermeiden."
         },
         "droptoken": [
           "image"
@@ -672,10 +887,10 @@
           "de": "[[url]] senden, Bildanpassung [[scale]], Bildunterschrift [[caption]]"
         },
         "hint": {
-          "en": "One JPEG or PNG. Each frame has its own result in Activity. A slow send may continue after this card stops waiting; check Activity before sending again.",
-          "fr": "Un JPEG ou PNG. Chaque cadre a son résultat dans Activité. Un envoi lent peut continuer après la fin de l’attente de cette carte ; consultez Activité avant de renvoyer.",
-          "nl": "Eén JPEG of PNG. Elke fotolijst heeft een eigen resultaat in Activiteit. Een trage verzending kan doorgaan nadat deze kaart stopt met wachten; controleer Activiteit voordat je opnieuw verzendt.",
-          "de": "Ein JPEG oder PNG. Für jeden Rahmen gibt es ein eigenes Ergebnis unter Aktivitäten. Ein langsamer Versand kann weiterlaufen, nachdem diese Karte nicht mehr wartet. Prüfe Aktivitäten vor einem erneuten Versand."
+          "en": "One JPEG or PNG. This action waits 25 seconds. Delivery can continue for up to 48 hours if a frame is offline. Check Activity before resending to avoid duplicates.",
+          "fr": "Un JPEG ou PNG. Cette carte attend 25 secondes. L’envoi peut se poursuivre jusqu’à 48 h si un cadre est hors ligne. Vérifiez Activité avant de renvoyer pour éviter les doublons.",
+          "nl": "Eén JPEG of PNG. De kaart wacht 25 seconden. Bij een offline fotolijst kan de verzending tot 48 uur doorgaan. Controleer Activiteit voordat je opnieuw verzendt om dubbele foto’s te voorkomen.",
+          "de": "Ein JPEG oder PNG. Diese Karte wartet 25 Sekunden. Bei einem offline geschalteten Rahmen kann die Zustellung bis zu 48 Stunden weiterlaufen. Prüfe Aktivitäten vor dem erneuten Versand, um Duplikate zu vermeiden."
         },
         "args": [
           {
@@ -776,7 +991,9 @@
         "frameo_permissions",
         "frameo_photo_count",
         "frameo_video_count",
-        "frameo_media_checked"
+        "frameo_media_checked",
+        "measure_frameo_pending",
+        "frameo_retry"
       ],
       "pair": [
         {
@@ -807,6 +1024,15 @@
                 "fr": "Envoyer des photos",
                 "nl": "Foto’s verzenden",
                 "de": "Fotos senden"
+              }
+            },
+            {
+              "id": "view",
+              "label": {
+                "en": "Send photos and browse only",
+                "fr": "Envoyer et consulter sans modifier",
+                "nl": "Verzenden en alleen bekijken",
+                "de": "Senden und nur ansehen"
               }
             },
             {
@@ -885,6 +1111,49 @@
             "nl": "De naam die bij de door Homey verzonden foto’s wordt getoond.",
             "de": "Der Name, der bei den von Homey gesendeten Fotos angezeigt wird."
           }
+        },
+        {
+          "type": "number",
+          "id": "retry_minutes",
+          "label": {
+            "en": "Retry interval",
+            "fr": "Délai entre deux tentatives",
+            "nl": "Opnieuw proberen na",
+            "de": "Wiederholungsintervall"
+          },
+          "min": 1,
+          "max": 1440,
+          "step": 1,
+          "value": 120,
+          "units": {
+            "en": "min",
+            "fr": "min",
+            "nl": "min",
+            "de": "Min."
+          },
+          "hint": {
+            "en": "After a connection failure before sending. Default 120 min. Waiting photos expire after 48 hours or an app restart.",
+            "fr": "En cas d’échec avant envoi. Par défaut 120 min. Les photos en attente expirent après 48 h ou au redémarrage de l’app.",
+            "nl": "Bij verbindingsfouten vóór verzending. Standaard 120 min. Wachtende foto’s vervallen na 48 uur of bij een herstart.",
+            "de": "Bei Verbindungsfehlern vor dem Versand. Standard 120 Min. Wartende Fotos verfallen nach 48 Stunden oder beim App-Neustart."
+          }
+        },
+        {
+          "id": "display_alias",
+          "type": "text",
+          "value": "",
+          "label": {
+            "fr": "Repère pour les cadres de même nom",
+            "en": "Label for frames with the same name",
+            "de": "Zusatz für gleichnamige Rahmen",
+            "nl": "Aanduiding voor lijsten met dezelfde naam"
+          },
+          "hint": {
+            "fr": "Par exemple « Étage ». Sinon, un repère stable distingue les cadres de même nom.",
+            "en": "For example “Upstairs”. Otherwise, a stable code distinguishes frames with the same name.",
+            "de": "Zum Beispiel „Oben“. Sonst unterscheidet ein fester Code gleichnamige Rahmen.",
+            "nl": "Bijvoorbeeld ‘Boven’. Anders onderscheidt een vaste code lijsten met dezelfde naam."
+          }
         }
       ],
       "capabilitiesOptions": {
@@ -939,6 +1208,13 @@
         "frameo_latest_received": {
           "preventTag": true,
           "preventInsights": true
+        },
+        "measure_frameo_pending": {
+          "preventInsights": true
+        },
+        "frameo_retry": {
+          "preventInsights": true,
+          "preventTag": true
         }
       },
       "id": "frameo"
@@ -1432,6 +1708,19 @@
       "uiComponent": null,
       "icon": "/assets/icons/frameo-resolution.svg"
     },
+    "frameo_retry": {
+      "type": "boolean",
+      "title": {
+        "en": "Retry now",
+        "fr": "Réessayer maintenant",
+        "nl": "Nu opnieuw proberen",
+        "de": "Jetzt erneut versuchen"
+      },
+      "getable": false,
+      "setable": true,
+      "uiComponent": "button",
+      "icon": "/assets/icons/frameo-refresh.svg"
+    },
     "frameo_screen_resolution": {
       "type": "string",
       "title": {
@@ -1505,6 +1794,22 @@
       "step": 1,
       "decimals": 0,
       "icon": "/assets/icons/frameo-media-count.svg"
+    },
+    "measure_frameo_pending": {
+      "type": "number",
+      "title": {
+        "en": "Pending photos",
+        "fr": "Photos en attente",
+        "nl": "Wachtende foto’s",
+        "de": "Wartende Fotos"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "min": 0,
+      "step": 1,
+      "decimals": 0,
+      "icon": "/assets/icons/frameo-wait.svg"
     },
     "measure_frameo_photos": {
       "type": "number",

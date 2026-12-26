@@ -9,12 +9,26 @@
     "cmd/homey-frameo/display_test.go",
     "cmd/homey-frameo/video_thumbnail_test.go",
     "internal/frameo/display.go",
-    "internal/frameo/display_test.go"
+    "internal/frameo/display_test.go",
+    "internal/frameo/audit_core_test.go",
+    "cmd/homey-frameo/audit_homey_test.go",
+    "cmd/homey-frameo/audit_visibility_test.go",
+    "cmd/homey-frameo/confirmation.go",
+    "cmd/homey-frameo/confirmation_test.go",
+    "cmd/homey-frameo/send_fault_test.go",
+    "cmd/homey-frameo/visibility_receipt_test.go",
+    "internal/sdg/watchctx_test.go"
   ],
   "modifiedUpstreamFiles": [
     "go.mod",
     "go.sum",
-    "internal/frameo/types.go"
+    "internal/frameo/types.go",
+    "internal/frameo/frame.go",
+    "internal/config/config_test.go",
+    "internal/frameo/client.go",
+    "internal/sdg/conn.go",
+    "internal/sdg/grid_test.go",
+    "internal/sdg/sdgtest/fakegrid.go"
   ],
   "build": {
     "toolchain": "go1.27.3",
@@ -28,5 +42,10 @@
       "linux/arm64",
       "linux/amd64"
     ]
-  }
+  },
+  "protocolBackport": {
+    "source": "https://github.com/borje/unframeo/pull/5",
+    "description": "Accept 18/20 inbound in both readers, retain 18 outbound. Handle fragmented media lists in visibility operations."
+  },
+  "confirmationChanges": "2026-12-26. Bounded status checks and client introduction, same-peer repair, anonymous route diagnostics and optional relay recovery for interrupted reads. Detach the dial cancellation callback before connection handoff. Test keepalives with a delayed local reply. The mode test checks POSIX permissions on Unix and a regular writable file on Windows."
 }

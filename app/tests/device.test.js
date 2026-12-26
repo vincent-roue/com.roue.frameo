@@ -19,7 +19,7 @@ const DETAILS = ['measure_frameo_photos', 'measure_frameo_videos', 'measure_fram
   'frameo_last_communication', 'frameo_frame_status', 'frameo_frame_name',
   'frameo_frame_placement', 'frameo_screen_resolution', 'frameo_connection_route', 'frameo_granted_permissions',
   'frameo_last_checked', 'frameo_name', 'frameo_placement', 'frameo_resolution', 'frameo_connection', 'frameo_permissions',
-  'frameo_photo_count', 'frameo_video_count', 'frameo_media_checked'];
+  'frameo_photo_count', 'frameo_video_count', 'frameo_media_checked', 'measure_frameo_pending', 'frameo_retry'];
 const RETIRED_CAPABILITIES = ['frameo_request_view', 'frameo_request_manage', 'frameo_next_photo', 'frameo_refresh'];
 const MOVABLE_PRESENTATION = ['frameo_latest_received', 'frameo_last_communication', 'frameo_frame_status', 'frameo_frame_name',
   'frameo_frame_placement', 'frameo_screen_resolution', 'frameo_connection_route', 'frameo_granted_permissions'];
@@ -39,7 +39,7 @@ function fixture({ store, capabilities, info = async () => declaredInfo(), data 
   initialized = true, settings = {}, previewRefresh } = {}) {
   store = store || new Map([['peer', PEER.toUpperCase()], ['last_sent', LAST_SENT]]);
   if (initialized && !store.has('access_mode_initialized')) store.set('access_mode_initialized', true);
-  settings = { sender_name: 'Homey', photo_access_mode: 'send', auto_refresh_enabled: true, auto_refresh_interval: 30, ...settings };
+  settings = { sender_name: 'Homey', photo_access_mode: 'send', auto_refresh_enabled: true, auto_refresh_interval: 30, retry_minutes: 120, ...settings };
   capabilities = capabilities || new Set(['frameo_status', 'frameo_last_sent', 'frameo_refresh']);
   const capabilityValues = new Map(), capabilityAdds = [], capabilityRemoves = [], listeners = new Map(), storeWrites = [], settingWrites = [], calls = [], logs = [];
   const previewEvents = [], previewInstances = [], previewCache = { synthetic: 'shared-preview-cache' };
@@ -131,6 +131,94 @@ function fixture({ store, capabilities, info = async () => declaredInfo(), data 
     setInfo(next) { onInfo = next; } };
 }
 
+test('an inconsistent legacy mapping cannot read, send, retry or publish cached data for a different frame', async () => {
+  const other = 'cd'.repeat(32);
+  const old = new Map([
+    ['peer', other], ['frame_metadata', { checkedAt: CHECKED_AT, info: declaredInfo() }],
+    ['last_result', { confirmed: true, at: CHECKED_AT, mediaId: '4' }], ['last_sent', LAST_SENT],
+    ['last_communication', CHECKED_AT],
+  ]);
+  const f = fixture({ store: old, settings: { photo_access_mode: 'manage' } });
+  const app = f.device.homey.app;
+  const attempts = [];
+  app.transfers = { pendingCount: () => 1, forceRetry: async () => attempts.push('retry') };
+  for (const method of ['sendUrl', 'sendImage', 'sendPrepared', 'permission']) {
+    app.engine[method] = async () => { attempts.push(method); };
+  }
+  await f.device.onInit();
+  const conflict = { code: 'IDENTITY_CONFLICT', message: t('errors.identity_conflict') };
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.store.get('peer'), other);
+  assert.equal(f.device.available, false);
+  assert.equal(f.device.unavailableReason, conflict.message);
+  assert.equal(f.device.publicStatus().errorCode, conflict.code);
+  for (const field of ['info', 'lastChecked', 'lastSent', 'lastCommunication', 'lastResult', 'inventory']) {
+    assert.equal(f.device.publicStatus()[field], null);
+  }
+  await assert.rejects(f.device.refreshInfo(), conflict);
+  await assert.rejects(f.device.sendUrl('https://example.test/a.jpg'), conflict);
+  await assert.rejects(f.device.sendImage({}), conflict);
+  await assert.rejects(f.device.sendPrepared({}), conflict);
+  await assert.rejects(f.device.requestPermission('view'), conflict);
+  await assert.rejects(f.listeners.get('frameo_retry')(), conflict);
+  await f.device.updatePendingCount();
+  assert.equal(f.device.available, false, 'waiting photos must never override an identity mismatch');
+  assert.deepEqual(attempts, []);
+  assert.deepEqual(f.calls, []);
+  assert(!JSON.stringify([f.logs, f.device.lastError]).match(new RegExp(PEER + '|' + other, 'i')));
+
+  // Simulate Repair committing only the matching link. The existing card must
+  // be able to recover without a restart or any change to the chosen mode.
+  await assert.rejects(f.device.recordInfo({ ...declaredInfo(), peer: other }), conflict);
+  f.store.set('peer', PEER.toUpperCase());
+  await assert.rejects(f.device.recordInfo({ ...declaredInfo(), peer: other }), conflict);
+  assert.equal(f.device.available, false);
+  await f.device.recordInfo(declaredInfo());
+  assert.deepEqual(f.calls, [], 'confirmed repair info must not require another network request');
+  assert.equal(f.device.available, true);
+  assert.equal(f.device.publicStatus().errorCode, null);
+  assert.equal(f.capabilityValues.get('frameo_status'), t('device.reachable'));
+  assert.equal(f.device.accessMode(), 'manage');
+  await f.device.onUninit();
+});
+
+test('legacy peers may be absent or differ in case, but malformed values never select a fallback target', async () => {
+  for (const saved of [undefined, null, PEER.toUpperCase()]) {
+    const f = fixture({ store: new Map([['peer', saved]]) });
+    await f.device.onInit();
+    assert.deepEqual(f.calls, [{ operation: 'info', peer: PEER }]);
+    assert.equal(f.device.peer(), PEER);
+    await f.device.onUninit();
+  }
+  for (const [id, saved] of [[PEER, ''], [PEER, false], [PEER, [PEER]], ['invalid', PEER], [null, PEER]]) {
+    const f = fixture({ data: { id }, store: new Map([['peer', saved]]) });
+    assert.throws(() => f.device.peer(), { code: 'IDENTITY_CONFLICT' });
+    await f.device.onInit();
+    assert.deepEqual(f.calls, []);
+    assert.equal(f.device.available, false);
+    await f.device.onUninit();
+  }
+});
+
+test('a late peer mismatch blocks sending and deletion cleans up only the original Homey device', async () => {
+  const f = fixture(), app = f.device.homey.app;
+  const other = 'cd'.repeat(32), events = [];
+  await f.device.onInit();
+  f.store.set('peer', other);
+  app.engine.sendPrepared = async id => events.push(['sent', id]);
+  app.transfers = { cancelFrame: async id => events.push(['cancel', id]) };
+  app.groups = { removeFrame: async id => events.push(['group', id]) };
+  app.displayPhotos = { remove: async id => events.push(['saved', id]) };
+  app.engine.invalidateMediaIndex = id => events.push(['index', id]);
+  // The actual preview provider consults peer() when releasing its index.
+  f.device.preview.close = async () => { f.device.peer(); };
+  await assert.rejects(f.device.sendPrepared({}), { code: 'IDENTITY_CONFLICT' });
+  await f.device.onDeleted();
+  assert.deepEqual(events, [['cancel', PEER], ['index', PEER], ['group', PEER], ['saved', PEER]]);
+  await f.device.onUninit();
+  assert(!JSON.stringify(f.logs).includes(other));
+});
+
 test('existing device upgrades in place and displays the frame’s actual safe information', async () => {
   const frame = { ...declaredInfo(), private_key: FIXTURE_SECRET, chia_id: 'account-fixture',
     current_state: 'sleep', has_backup: 'active', model: 'invented-model', storage: 999 };
@@ -171,7 +259,7 @@ test('upgrade removes retired device controls and preserves identity, receipts a
   assert.deepEqual(f.capabilityRemoves, RETIRED_CAPABILITIES);
   assert.deepEqual(f.capabilityAdds, []);
   assert.deepEqual(new Set(f.capabilities), new Set(retained));
-  assert.deepEqual(new Set(f.listeners.keys()), new Set());
+  assert.deepEqual(new Set(f.listeners.keys()), new Set(['frameo_retry']));
   assert.equal(f.device.getData(), originalData);
   assert.equal(f.store.get('peer'), originalPeer);
   assert.equal(f.store.get('last_sent'), LAST_SENT);
@@ -187,7 +275,7 @@ test('upgrade removes retired device controls and preserves identity, receipts a
   assert.deepEqual(new Set(restarted.capabilities), new Set(retained));
   assert.equal(restarted.store.get('peer'), originalPeer);
   assert.deepEqual(restarted.store.get('last_result'), receipt);
-  assert.deepEqual(new Set(restarted.listeners.keys()), new Set());
+  assert.deepEqual(new Set(restarted.listeners.keys()), new Set(['frameo_retry']));
   await restarted.device.onUninit();
 });
 
@@ -507,7 +595,7 @@ test('receipt persistence failures never turn an acknowledged transfer into a fa
   await f.device.onUninit();
 });
 
-test('legacy devices with existing viewing rights migrate to manage in place without pairing or a permission request', async () => {
+test('legacy devices with existing viewing rights keep the local send-only choice in place without pairing or a permission request', async () => {
   for (const mayManage of [false, true]) {
     const f = fixture({ initialized: false, info: async () => ({ ...declaredInfo(), mayView: true, mayManage }) });
     const originalData = f.data, originalPeer = f.store.get('peer');
@@ -516,19 +604,19 @@ test('legacy devices with existing viewing rights migrate to manage in place wit
     assert.equal(f.device.getData(), originalData);
     assert.equal(f.store.get('peer'), originalPeer);
     assert.equal(f.store.get('last_sent'), LAST_SENT);
-    assert.equal(f.device.accessMode(), 'manage');
-    assert.equal(f.settings.photo_access_mode, 'manage');
+    assert.equal(f.device.accessMode(), 'send');
+    assert.equal(f.settings.photo_access_mode, 'send');
     assert.equal(f.store.get('access_mode_initialized'), true);
-    assert.deepEqual(f.settingWrites, [{ photo_access_mode: 'manage' }]);
+    assert.deepEqual(f.settingWrites, [{ photo_access_mode: 'send' }]);
     assert.deepEqual(f.previewEvents.map(event => event.operation), ['create']);
-    assert(f.previewEvents.every(event => event.mode === 'manage' && event.initialized === true), 'Native image registration must follow the legacy mode migration');
+    assert(f.previewEvents.every(event => event.mode === 'send' && event.initialized === true), 'Native image registration must follow the legacy mode migration');
     assert.deepEqual(f.calls, [{ operation: 'info', peer: PEER }]);
     assert.equal(f.device.publicStatus().info.mayManage, mayManage, 'Migration must preserve the actual permission, not claim management rights');
     await f.device.onUninit();
 
     const restarted = fixture({ store: f.store, settings: f.settings, capabilities: f.capabilities });
     await restarted.device.onInit();
-    assert.equal(restarted.device.accessMode(), 'manage');
+    assert.equal(restarted.device.accessMode(), 'send');
     assert.deepEqual(restarted.settingWrites, [], 'Migration must not repeat once the local mode is initialized');
     assert.deepEqual(restarted.calls, [{ operation: 'info', peer: PEER }]);
     await restarted.device.onUninit();
@@ -725,6 +813,18 @@ test('permission revocation clears counts and reference; restoring access create
   assert.deepEqual(f.events, []);
 });
 
+test('a native list denial after a successful info check clears cached access, inventory and gallery',async context=>{
+  const f=monitoredFixture();context.after(()=>f.close());
+  const notices=[];f.app.gallery.notify=(id,media,change)=>notices.push(change);
+  await f.device.onInit();await f.device.refreshDetails();
+  f.failList(Object.assign(Error('rejected'),{code:'PERMISSION_REQUIRED'}));
+  await assert.rejects(f.device.refreshDetails(),{code:'PERMISSION_REQUIRED'});
+  assert.equal(f.device.publicStatus().info.mayView,false);
+  assert.equal(f.device.publicStatus().inventory,null);
+  assert.equal(f.store.get(MEDIA_BASELINE),null);
+  assert.deepEqual(notices,['invalidate']);
+});
+
 test('an already paired device shows counts first and a single date while preserving established Flow fields', async context => {
   const old = ['frameo_status', 'frameo_last_sent', 'frameo_last_checked', 'frameo_name', 'frameo_placement',
     'frameo_resolution', 'frameo_connection', 'frameo_permissions', 'frameo_photo_count', 'frameo_video_count', 'frameo_media_checked'];
@@ -736,7 +836,7 @@ test('an already paired device shows counts first and a single date while preser
   assert.deepEqual(visible, ['measure_frameo_photos', 'measure_frameo_videos', 'measure_frameo_media',
     'measure_frameo_visible', 'measure_frameo_hidden', 'frameo_latest_received',
     'frameo_last_communication', 'frameo_frame_status', 'frameo_frame_name', 'frameo_frame_placement',
-    'frameo_screen_resolution', 'frameo_connection_route', 'frameo_granted_permissions']);
+    'frameo_screen_resolution', 'frameo_connection_route', 'frameo_granted_permissions', 'measure_frameo_pending']);
   assert.equal(f.capabilityValues.get('frameo_frame_name'), f.capabilityValues.get('frameo_name'));
   assert.equal(f.capabilityValues.get('frameo_frame_status'), f.capabilityValues.get('frameo_status'));
 });
@@ -936,4 +1036,24 @@ test('a return-to-reachability Flow fires once after two genuine failures follow
   await Promise.all([f.device.refreshInfo(), f.device.refreshInfo()]);
   await f.device.refreshInfo();
   assert.deepEqual(events, [{ checked_at: CHECKED_AT }]);
+});
+
+test('retry button and setting affect only this frame, including a failed connection', async () => {
+  const f = fixture({ settings: { retry_minutes: undefined } });
+  const called = [], app = f.device.homey.app;
+  let waiting = 0;
+  app.waitUntilReady = async () => {};
+  app.transfers = { pendingCount: id => id === PEER ? waiting : 0, forceRetry: async id => { called.push(id); return {scheduled:waiting}; },
+    retryIntervalChanged: (id,minutes) => called.push([id,minutes]) };
+  await f.device.onInit();
+  assert.equal(f.settings.retry_minutes,120);
+  assert.equal(f.capabilityValues.get('measure_frameo_pending'),0);
+  waiting=2; await f.device.updatePendingCount();
+  assert.equal(f.capabilityValues.get('measure_frameo_pending'),2);
+  assert.equal(f.device.publicStatus().pendingCount,2);
+  await f.listeners.get('frameo_retry')(true);
+  await f.device.onSettings({oldSettings:{...f.settings},newSettings:{...f.settings,retry_minutes:60}});
+  for(const retry_minutes of [0,1441,2.1,'30']) await assert.rejects(f.device.onSettings({oldSettings:f.settings,newSettings:{...f.settings,retry_minutes}}));
+  assert.deepEqual(called,[PEER,[PEER,60]]);
+  await f.device.onUninit();
 });

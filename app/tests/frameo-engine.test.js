@@ -54,6 +54,58 @@ test('upstream 7–31 digit code validation rejects invalid input before launchi
   assert.equal(calls, 0);
 });
 
+test('repair rejects a different non-local or already paired frame before saving, even on partial confirmation', async t => {
+  const peer = 'cd'.repeat(32);
+  for (const partial of [false,true]) {
+    const h = homey(CONFIG);
+    const engine = new FrameoEngine({ homey:h, runner: async ({ request }) => {
+      request.config.frames[peer] = { peer_id:peer, name:'Other' };
+      return {ok:!partial, error:{code:'PAIR_CONFIRMATION_FAILED'}, config:request.config,
+        result:{...FRAME, peer, paired:true, confirmed:!partial, protocolConfirmed:!partial}};
+    } });
+    t.after(() => engine.close());
+    await assert.rejects(engine.pair('1234567890',{expectedPeer:PEER}),{code:'WRONG_FRAME'});
+    await assert.rejects(engine.pair('1234567890',{isLinked:id => id === peer}),{code:'ALREADY_ADDED'});
+    assert.deepEqual(h.saved.get(SETTINGS_KEY),CONFIG);
+    assert.deepEqual((await engine.frames()).map(item => item.peer),[PEER]);
+  }
+});
+
+test('repair at 64 entries preserves unrelated frames and explicit local cleanup cannot remove a new live reference', async t => {
+  const config = clone(CONFIG);
+  for (let i=1;i<64;i++) {
+    const key = i.toString(16).padStart(64,'0');
+    config.frames[key] = {peer_id:key,name:'Frame '+i};
+  }
+  const h = homey(config);
+  let calls = 0;
+  const engine = new FrameoEngine({homey:h, runner:async ({request}) => {
+    calls++; const transient = request.config;
+    assert.equal(Object.keys(transient.frames).length,63);
+    assert(!Object.hasOwn(transient.frames,PEER));
+    assert(Object.hasOwn(transient.frames,transient.default_frame));
+    transient.frames[PEER] = clone(CONFIG.frames[PEER]);
+    return success(FRAME,transient);
+  }});
+  t.after(() => engine.close());
+  await assert.rejects(engine.pair('1234567890'),{code:'FRAME_LIMIT'});
+  assert.equal(calls,0);
+  await engine.pair('1234567890',{expectedPeer:PEER});
+  assert.deepEqual(h.saved.get(SETTINGS_KEY),config);
+  let active = false;
+  const [offer] = await engine.unusedPairings(peer => active || peer !== PEER);
+  active = true;
+  await assert.rejects(offer.forget(),{code:'BUSY'});
+  assert.deepEqual(h.saved.get(SETTINGS_KEY),config);
+  active = false;
+  await offer.forget();
+  await assert.rejects(offer.forget(),{code:'BUSY'});
+  const saved = h.saved.get(SETTINGS_KEY);
+  assert.equal(Object.keys(saved.frames).length,63);
+  assert(!Object.hasOwn(saved.frames,PEER)); assert(Object.hasOwn(saved.frames,saved.default_frame));
+  assert.equal(saved.private_key,PRIVATE); assert.equal(calls,1);
+});
+
 test('French accents and emoji are bounded by Unicode characters, not split bytes', async () => {
   const h = homey(CONFIG), name = 'é😀'.repeat(50), caption = 'é😀'.repeat(600);
   const engine = new FrameoEngine({ homey: h, runner: async ({ request }) => {
@@ -62,7 +114,7 @@ test('French accents and emoji are bounded by Unicode characters, not split byte
     assert.equal(Array.from(request.caption).length, 1000);
     assert.equal(request.caption, 'é😀'.repeat(500));
     assert(!request.name.includes('\ufffd')); assert(!request.caption.includes('\ufffd'));
-    return success({ mediaId: '1', bytes: PNG.length, confirmed: true });
+    return success({ peer: PEER, mediaId: '1', bytes: PNG.length, confirmed: true });
   } });
   await engine.sendImage(PEER, image(), { name, caption });
 });
@@ -227,7 +279,7 @@ test('redirects are bounded; credentials and non-HTTP schemes are rejected', asy
     if (request.url === '/image') { response.writeHead(200, { 'Content-Type': 'image/png' }); return response.end(PNG); }
     response.writeHead(302, { Location: request.url === '/start' ? '/image' : '/loop' }); response.end();
   });
-  const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ mediaId: '1', bytes: PNG.length, confirmed: true }) });
+  const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ peer: PEER, mediaId: '1', bytes: PNG.length, confirmed: true }) });
   await engine.sendUrl(PEER, base + '/start');
   await assert.rejects(engine.sendUrl(PEER, base + '/loop'), { code: 'DOWNLOAD_FAILED' });
   for (const value of ['file:///secret', 'http://user:password@127.0.0.1/photo', 'data:image/png;base64,x']) await assert.rejects(engine.sendUrl(PEER, value), { code: 'URL_INVALID' });
@@ -302,4 +354,12 @@ test('subprocess receives JSON on stdin and accepts structured failure exit', as
 test('subprocess that never replies is terminated by its runtime bound', async () => {
   await assert.rejects(runEngineProcess({ binaryPath: process.execPath, args: ['-e', 'setInterval(()=>{},1000)'],
     request: { operation: 'probe' }, timeoutMs: 30 }), { code: 'TIMEOUT' });
+});
+
+test('a receipt must identify the exact requested peer',async()=>{
+  for (const peer of [undefined, 'cd'.repeat(32)]) {
+    const engine = new FrameoEngine({ homey: homey(CONFIG), runner: async () => success({ peer, mediaId:'1',bytes:PNG.length,confirmed:true }) });
+    await assert.rejects(engine.sendImage(PEER,image()), {code:'SEND_UNVERIFIED'});
+    await engine.close();
+  }
 });
