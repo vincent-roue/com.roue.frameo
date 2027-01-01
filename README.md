@@ -1,73 +1,22 @@
-# Frameo for Homey Pro 0.17.0
+# Frameo 0.23.1 for Homey · corresponding source
 
-This independent community app sends photos to Frameo frames from Homey Pro. It also provides a frame gallery, photo widgets, and media inventory for users who grant viewing permission on their frames.
+The companion file `frameo-0.23.1-source.tar.gz` provides the editable application, illustration generator, engine, WebAssembly bindings, build recipes and a locked index of freely accessible upstream source archives. The individual URLs, exact revisions and SHA-256 digests for all 22 inputs are in [inputs.json](inputs.json). They can be downloaded directly or with the included script. No account or fee is required. The maintainer should keep a mirror for the entire distribution period. No runtime dependency is fetched by these scripts on a Homey.
 
-The engine supports Homey systems running Linux ARM64 or AMD64 with Homey software 12.9.0 or later. Node.js reports AMD64 as x64. The app selects the matching packaged engine from the runtime architecture. Previous real-frame tests used a Homey Pro (2023) with a Pexar Frameo frame. Homey Pro mini, Homey Pro (2026) and Homey Self-Hosted Server remain untested with a real frame.
+## Build on a development computer
 
-## Setup guides
+Use a new writable directory, Python 3.9 or later, curl, Go 1.27.3, Node 24, npm, Make, Docker 23+ and Buildx. The compilers and general-purpose tooling are separate build prerequisites. These instructions do not require a Homey login. Do not upload results from this procedure to a working frame.
 
-[English](docs/guides/README.txt) · [Français](docs/guides/README.fr.txt) · [Nederlands](docs/guides/README.nl.txt) · [Deutsch](docs/guides/README.de.txt)
+1. Check the downloaded SHA-256 digest before extracting. From inside the extracted source folder run `python3 prepare-inputs.py --fetch --stage`. To work with a local copy, put the archives at the paths in `sources/inputs.json` relative to `sources/` and omit `--fetch`. The script checks all 22 digests and the upstream Git archive revisions. It stages the original source trees locally instead of resolving branches during the build. A change of packaging upstream can change a digest. Verify the revision and content independently before accepting any alternative.
+2. Run `python3 rebuild-go.py`. The script assembles a file-based Go module proxy from the five supplied upstream ZIP files, checks the module sums, and builds Linux arm64 and amd64 under `app/bin/`. The engine is derived from borje/unframeo at `149f60b5ac7702f2cbb0761185b0d49a7431bf3f`. See `engine/UPSTREAM.json`, `app/NOTICE` and `engine/VALIDATION.json`. These binaries were rebuilt from this reduced source tree with matching SHA-256 hashes. The source omits unneeded command-line clients, audits, test fixtures and test-only packages.
+3. In a separate shell with Docker available, run `cd build/ffmpeg && make prd`. The official single-thread target uses `FFMPEG_ST=yes`, `-O3 -msimd128` and Emscripten 3.1.40. The staged Dockerfile substitutes local copies for all 16 upstream Git inputs and uses the corresponding Emscripten local SDL2 port. Docker still obtains its normal build image and build tools. The original Dockerfile and Makefile are in `sources/ffmpeg.wasm`. From the root of the source folder, copy `build/ffmpeg/packages/core/dist/umd/ffmpeg-core.js` and `build/ffmpeg/packages/core/dist/umd/ffmpeg-core.wasm` into `app/lib/clip/`. Do not use the ESM or multithread versions. Alternatively run `python3 restore-reference.py` to retrieve and check the exact unmodified UMD pair distributed for this release from the public npm registry.
+4. The distributed jsQR library is unmodified version 1.4.0. To rebuild it separately use the upstream Webpack 3 and TypeScript project in `sources/jsQR` in an isolated compatible Node development environment. Run `npm install --ignore-scripts`, then `npm run build`, and copy `dist/jsQR.js` to `app/drivers/frameo/pair/vendor/jsQR.js`. The typed source and build configuration come from the upstream commit in `sources/npm.json`, excluding examples, tests, and contributor contact fields. The Apache 2.0 notice is preserved.
+5. In the source root use `npm install --ignore-scripts` for the build dependencies. The images are included and can be regenerated with `npm run assets` using sharp 0.33.5. No logo files or manufacturer photographs are required. The Homey manifest uses a generic author in this source kit. For your own build set the author in `app/.homeycompose/app.json`. To reproduce the original metadata use the publicly credited developer name from the Store. Run `npm run build` once in a fresh output directory. The script uses Homey CLI 4.6.0 to compose, inline local UI files, validate at publish level and create the local archive. It does not publish. Device sessions, credentials, account details and private tests are excluded.
 
-## Pairing and recovery
+## Component provenance and licence
 
-For sending a doorbell snapshot, choose **Send photos**. No additional frame permissions are needed. If the code was accepted but the frame could not confirm its details, keep the pairing window open and check again. Two manual checks are available for five minutes. They target the same frame and never submit the code again. A lost reply from Homey can be checked in the same window before retrying creation.
+The app and modified engine are released under GPL-3.0-or-later. See `app/LICENSE` and the component notices in `app/NOTICE`, `app/ASSET-NOTICES.txt`, `app/licenses/` and `vendor/unframeo/`. FFmpeg n5.1.4 is compiled with GPL support, x264 and x265. Its runtime reports GPL version 2 or later, and this distribution selects GPLv3 where a choice is available. The wrapper's MIT licence alone does not cover the linked core. SDL2 is the port pinned by Emscripten and verified against its SHA-512. No GoogleTest submodule is used in the zimg library build. Existing upstream licences remain in effect. No rights to trademarks are asserted.
 
-If the problem continues, export a report in **Activity** before restarting the app. You can do this with zero devices. Check whether both devices are online and if a guest network or separate VLAN could block local discovery. An unnamed friend is insufficient evidence of a complete pairing. Removing a Homey device leaves its friendship on the frame. The unused links tool in the pairing view can clear an unused local record. Verify the friend separately on the frame before removing it.
+The UMD files match the published npm package byte for byte. Its package manifest matches the upstream [0.12.10 release](https://github.com/ffmpegwasm/ffmpeg.wasm/commit/71aa99d37c02a7b4c435275ca9ef50e612f6efa1). See `sources/ffmpeg-version.txt` for the observed compile settings and `sources/npm.json` for integrity hashes. The locked trees match the dependencies referred to by the release Dockerfile. The registry has no gitHead for this package. The upstream build used some branch names. No bit-for-bit rebuild of the WebAssembly binary or upstream build attestation is claimed. The editable build files, precise revision list and independently verified npm reference allow comparison.
 
-### Updating
+Illustrations and source preparation were updated on 1 January 2027. Only the application-specific sources, notices, original media and required build scripts are included in this kit. Rebuilding does not grant permission to modify anyone else's frame.
 
-Existing public device and Flow identifiers are retained. Before updating, check Activity for unsaved transfers. A Flow can stop waiting after 25 seconds while a pending delivery can still complete for up to 48 hours. Review existing automatic resends on error to avoid duplicates. Users of the experimental external queue in the 0.15.0 Test build should disconnect it and replace its monitoring cards before updating. This release manages only directly paired frames.
-
-## Send photos
-
-1. In Homey, add a Frameo device for each frame. Pair using the friend code on the frame.
-2. Open the app settings. In **Groups**, combine frames you often send to together. A frame can belong to several groups. Use distinct names. If older groups have the same name, check their members and rename one.
-3. In **Send**, choose a frame or group and check the recipient list. Add up to 24 photos per batch. For local files, use JPEG or PNG up to 8 MiB each. On devices that can decode HEIC or HEIF, the settings page converts these files locally to JPEG with a maximum long edge of 3,200 pixels. If conversion fails, export a JPEG first. For a photo URL or Flow image tag, use JPEG or PNG. Video sending is unavailable.
-4. Review the photos, captions, framing and delivery option before sending. If the recipient list changes, review it again. In **Activity**, filter the history and check the result for each frame.
-
-## If a frame is offline
-
-**Deferred delivery is enabled by default for manual sends and Flow actions.** For a manual batch, clear **Send when the frame comes back online** to disable it. Only a connection failure known to have occurred before sending qualifies. A confirmed delivery is complete. An uncertain result requires a check on the frame before you send the photo again.
-
-- Homey retries each waiting destination every **2 hours** by default. Change **Retry interval** in that device’s advanced settings to any whole number from 1 to 1,440 minutes. A detected recovery can bring the next attempt forward. Automatic frame checks have their own schedule.
-- **Activity** shows the next attempt, expiry and space in use. Choose **Retry pending photos for this frame** to schedule all waiting photos for that frame, or cancel one photo for that destination. A cancellation leaves the other recipients unchanged. The device also has a **Pending photos** counter and a **Retry now** button.
-- Up to **4 photos and 16 MiB total** can wait across all frames. Several destinations for one photo share a single copy. When a photo cannot be retained, check Activity for the failure. Waiting ends at most **48 hours after the job was created**. Restarting or updating cancels unsaved requests. For manual batches you can opt into encrypted storage under “If the app restarts” where available. Check Activity for confirmation. Only deliveries known not to have started can resume. Check Activity before resending.
-
-Mark groups as favourites in Groups to find them in Send. Check the recipient list and size before sending. If the batch exceeds the waiting space, you can send the first photos and keep the remainder selected. Removing the last photo clears the recipient and caption. Use a label in device settings for identically named frames.
-
-In Activity, search the first eight characters of a reference. Cancellations have their own Flow trigger. Avoid triggering a retry directly from a count change. To confirm delivery, check the result for each frame in Activity, even if the pending count is zero.
-
-## Gallery and widgets
-
-Choose **Use this frame for** in the device settings. **Send photos** is the default. **Send photos and browse only** enables the gallery, inventory and widgets with the frame’s viewing permission. It keeps management actions disabled even if the frame grants broader access. **Send and manage photos** also allows display requests, saving photo references for Flows, visibility changes and deletion when the frame grants both permissions. Check **Settings → My friends** on the frame.
-
-In **Gallery**, filter and sort media, navigate between pages or individual previews and compare the latest inventories. Compare counts and timestamps carefully. Media IDs belong to individual frames, so matching totals cannot establish that two frames contain identical photos. Videos have read-only still previews. For a deletion, check the selected frame and preview before the final confirmation.
-
-The compact, square and portrait dashboard widgets support manual changes and optional rotation. Hidden widgets release their preview and recheck when visible. Gallery notifications allow an open widget to discard a hidden or deleted photo or clear the preview when access is revoked.
-
-## Flow and diagnostics
-
-Use **The frame becomes unreachable** and **The frame is reachable again** to follow connection changes. A successful check establishes the baseline. Two failed connection checks mark the frame offline. The next successful check signals recovery.
-
-The new **The number of pending photos changes** trigger, **There are pending photos** condition and **Retry pending photos now** action work per device. **A photo batch finishes** reports the batch reference, destination, status, number of photos and counts of successful, failed, cancelled and uncertain deliveries. One photo sent to four frames can produce four delivery results. A send action waits up to 25 seconds. If that wait expires, delivery can continue. Check Activity before starting another send.
-
-In **Activity**, generate a diagnostic report to see the current error separately from the last successful connection, pending count, retry interval and next scheduled check when available. Review the report before sharing. See the [privacy notes](docs/PRIVACY.md).
-
-## Engine changes
-
-The native adapter accepts incoming Frameo message prefixes 18 and 20 and keeps prefix 18 for outgoing messages. It can reassemble fragmented media lists during visibility changes. Both packaged Linux architectures use the same source. The upstream revision and local changes are recorded in [UPSTREAM.json](engine/UPSTREAM.json).
-
-## Build
-
-Use Node.js 22 to test the Homey runtime with `npm test`. Use Node.js 24 to build the package with the Homey CLI. Run `npm install --ignore-scripts` followed by `npm run build`. The build validates the Homey package at publish level, assembles its manifest and settings screens, and writes a local archive with its SHA-256.
-
-Both Linux engines are built from the same source in `vendor/unframeo`, with CGO disabled. Use Go 1.27.3, run the package tests from that directory and rebuild both architectures with the parameters below.
-
-```sh
-cd vendor/unframeo
-go test ./cmd/homey-frameo ./internal/config ./internal/frameo ./internal/mdns ./internal/sdg
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -buildvcs=false -ldflags='-s -w' -o ../../app/bin/homey-frameo-linux-arm64 ./cmd/homey-frameo
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false -ldflags='-s -w' -o ../../app/bin/homey-frameo-linux-amd64 ./cmd/homey-frameo
-```
-
-See the [adapter protocol](engine/PROTOCOL.md), [GPL license](app/LICENSE), [upstream credits](app/NOTICE) and [asset notices](app/ASSET-NOTICES.txt).

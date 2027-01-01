@@ -1,0 +1,173 @@
+[
+  {
+    "repo": "ffmpegwasm/x264",
+    "file": "ffmpegwasm-x264-4-cores.tar.gz",
+    "commit": "33cac6b77d5b9259c552156013a817ab23119612",
+    "ref": "4-cores",
+    "url": "https://codeload.github.com/ffmpegwasm/x264/tar.gz/33cac6b77d5b9259c552156013a817ab23119612",
+    "sha256": "75434a5a1f2d7d4314821c6054dd300731d69e2fa73314ba4a5ec9df38d4ec80"
+  },
+  {
+    "repo": "ffmpegwasm/x265",
+    "file": "ffmpegwasm-x265-3.4.tar.gz",
+    "commit": "2bb5520e9596f361bf0ed81b3b8da0d7fd999069",
+    "ref": "3.4",
+    "url": "https://codeload.github.com/ffmpegwasm/x265/tar.gz/2bb5520e9596f361bf0ed81b3b8da0d7fd999069",
+    "sha256": "e5254828f5db7bc375d385e31247861d25facee87b43fa2d08ea3ab5569672ab"
+  },
+  {
+    "repo": "ffmpegwasm/libvpx",
+    "file": "ffmpegwasm-libvpx-v1.13.1.tar.gz",
+    "commit": "10b9492dcf05b652e2e4b370e205bd605d421972",
+    "ref": "v1.13.1",
+    "url": "https://codeload.github.com/ffmpegwasm/libvpx/tar.gz/10b9492dcf05b652e2e4b370e205bd605d421972",
+    "sha256": "12181ed27342415e8b01bf09abfbf1dfa27a6a32f302fb78b48bd70efe50f702"
+  },
+  {
+    "repo": "ffmpegwasm/lame",
+    "file": "ffmpegwasm-lame-master.tar.gz",
+    "commit": "2badea1974ae36cb8312afe99cff1e6b3b5decee",
+    "ref": "master",
+    "url": "https://codeload.github.com/ffmpegwasm/lame/tar.gz/2badea1974ae36cb8312afe99cff1e6b3b5decee",
+    "sha256": "0d97ba0776988f5730e0ce1fa936e7c5d6836c757993ba55073513fe89cf410a"
+  },
+  {
+    "repo": "ffmpegwasm/Ogg",
+    "file": "ffmpegwasm-Ogg-v1.3.4.tar.gz",
+    "commit": "bada45718453ac27b56773ae663f7e65112f6a6e",
+    "ref": "v1.3.4",
+    "url": "https://codeload.github.com/ffmpegwasm/Ogg/tar.gz/bada45718453ac27b56773ae663f7e65112f6a6e",
+    "sha256": "4d61f8dfa248276c42bd5404b1a87ae9d8a0d58791f55e20018c7b39b38d8823"
+  },
+  {
+    "repo": "ffmpegwasm/theora",
+    "file": "ffmpegwasm-theora-v1.1.1.tar.gz",
+    "commit": "7ffd8b2ecfc2d93ae5e16028e7528e609266bfbf",
+    "ref": "v1.1.1",
+    "url": "https://codeload.github.com/ffmpegwasm/theora/tar.gz/7ffd8b2ecfc2d93ae5e16028e7528e609266bfbf",
+    "sha256": "c38e6a3fb19566a44dcb283323c48311dd484f1416f3f34676d3e7fd252dfbc5"
+  },
+  {
+    "repo": "ffmpegwasm/opus",
+    "file": "ffmpegwasm-opus-v1.3.1.tar.gz",
+    "commit": "e85ed7726db5d677c9c0677298ea0cb9c65bdd23",
+    "ref": "v1.3.1",
+    "url": "https://codeload.github.com/ffmpegwasm/opus/tar.gz/e85ed7726db5d677c9c0677298ea0cb9c65bdd23",
+    "sha256": "c6d574b17d70b8c289d997a8ac81314cf1fd8c52237c421b2ee34e69cea85bf8"
+  },
+  {
+    "repo": "ffmpegwasm/vorbis",
+    "file": "ffmpegwasm-vorbis-v1.3.3.tar.gz",
+    "commit": "7798164043197d7e33f02de4353ce2aa5b248225",
+    "ref": "v1.3.3",
+    "url": "https://codeload.github.com/ffmpegwasm/vorbis/tar.gz/7798164043197d7e33f02de4353ce2aa5b248225",
+    "sha256": "69b87cafe2815d02609886a63b9d4c0b7461e1e2f6ecf3960ede04053da6e96a"
+  },
+  {
+    "repo": "ffmpegwasm/zlib",
+    "file": "ffmpegwasm-zlib-v1.2.11.tar.gz",
+    "commit": "cacf7f1d4e3d44d871b605da3b647f07d718623f",
+    "ref": "v1.2.11",
+    "url": "https://codeload.github.com/ffmpegwasm/zlib/tar.gz/cacf7f1d4e3d44d871b605da3b647f07d718623f",
+    "sha256": "6d4d6640ca3121620995ee255945161821218752b551a1a180f4215f7d124d45"
+  },
+  {
+    "repo": "ffmpegwasm/libwebp",
+    "file": "ffmpegwasm-libwebp-v1.3.2.tar.gz",
+    "commit": "ca332209cb5567c9b249c86788cb2dbf8847e760",
+    "ref": "v1.3.2",
+    "url": "https://codeload.github.com/ffmpegwasm/libwebp/tar.gz/ca332209cb5567c9b249c86788cb2dbf8847e760",
+    "sha256": "1676107dc385f9bf6cb4c2b94d4a9359d1fd95ab6309cb587191a742df292fe2"
+  },
+  {
+    "repo": "ffmpegwasm/freetype2",
+    "file": "ffmpegwasm-freetype2-VER-2-10-4.tar.gz",
+    "commit": "6a2b3e4007e794bfc6c91030d0ed987f925164a8",
+    "ref": "VER-2-10-4",
+    "url": "https://codeload.github.com/ffmpegwasm/freetype2/tar.gz/6a2b3e4007e794bfc6c91030d0ed987f925164a8",
+    "sha256": "09acceb42508c65b7b744cc2ad01d7548868ca57babc39f7683ec3c0f7541e8c"
+  },
+  {
+    "repo": "fribidi/fribidi",
+    "file": "fribidi-fribidi-v1.0.9.tar.gz",
+    "commit": "f9e8e71a6fbf4a4619481284c9f484d10e559995",
+    "ref": "v1.0.9",
+    "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/f9e8e71a6fbf4a4619481284c9f484d10e559995",
+    "sha256": "65ff6fb1a478c4d90ae16825da8c97b8a63e2674f8a2d6dae8800f89089640ba"
+  },
+  {
+    "repo": "harfbuzz/harfbuzz",
+    "file": "harfbuzz-harfbuzz-5.2.0.tar.gz",
+    "commit": "4a1d891c6317d2c83e5f3c2607ec5f5ccedffcde",
+    "ref": "5.2.0",
+    "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/4a1d891c6317d2c83e5f3c2607ec5f5ccedffcde",
+    "sha256": "69ba7c7a42643a3654781242016dd09245cab7353fc2a02cecb710e479c9a881"
+  },
+  {
+    "repo": "libass/libass",
+    "file": "libass-libass-0.15.0.tar.gz",
+    "commit": "d149636f502f5774ae1a8fb4c554b122674393b2",
+    "ref": "0.15.0",
+    "url": "https://codeload.github.com/libass/libass/tar.gz/d149636f502f5774ae1a8fb4c554b122674393b2",
+    "sha256": "5cfe23562fa623a3b209d156ad469aeb2e31f69bf6b256ea737d87d9ed89301d"
+  },
+  {
+    "repo": "FFmpeg/FFmpeg",
+    "file": "FFmpeg-FFmpeg-n5.1.4.tar.gz",
+    "commit": "4729204c17f756e186d622060088371d10b34f7e",
+    "ref": "n5.1.4",
+    "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/4729204c17f756e186d622060088371d10b34f7e",
+    "sha256": "0d7ad57d4dd851d577fc6c19e5cec5b6e5faaeb2dbd52ab76127e3c3763fec6d"
+  },
+  {
+    "repo": "sekrit-twc/zimg",
+    "file": "sekrit-twc-zimg-release-3.0.5.tar.gz",
+    "commit": "e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87",
+    "ref": "release-3.0.5",
+    "url": "https://codeload.github.com/sekrit-twc/zimg/tar.gz/e5b0de6bebbcbc66732ed5afaafef6b2c7dfef87",
+    "sha256": "3ab062eff30067799997bc3e911c0108a5b8cbcd6e0ef14053f17ff0ecd0add8"
+  },
+  {
+    "repo": "libsdl-org/SDL",
+    "file": "SDL-2.24.2.zip",
+    "ref": "release-2.24.2",
+    "url": "https://codeload.github.com/libsdl-org/SDL/zip/refs/tags/release-2.24.2",
+    "sha512": "b178bdc8f7c40271e09a72f639649d1d61953dda4dc12b77437259667b63b961fd3b2c67b0de6fdc5f9f9c80c49bfafd164e4c13715bc1056e550acc8bad5a3c",
+    "sha256": "dc33dfdb24c28b757f32345ea8eca67a6030c9dcb084ae8c78bc27a21e737ada"
+  },
+  {
+    "repo": "google.golang.org/protobuf",
+    "file": "go/google.golang.org-protobuf-v1.36.12.zip",
+    "ref": "v1.36.12",
+    "url": "https://proxy.golang.org/google.golang.org/protobuf/@v/v1.36.12.zip",
+    "sha256": "68f8a3174aff42950fd9bd02c11b45c6986eb8060508d124d1c3dd6bf86b9be6"
+  },
+  {
+    "repo": "golang.org/x/net",
+    "file": "go/golang.org-x-net-v0.59.0.zip",
+    "ref": "v0.59.0",
+    "url": "https://proxy.golang.org/golang.org/x/net/@v/v0.59.0.zip",
+    "sha256": "1dc3bf31fcebe80d393288ac8fe5cac7f0e82e9b3a2630021dcdf5ffbfa3f601"
+  },
+  {
+    "repo": "golang.org/x/image",
+    "file": "go/golang.org-x-image-v0.47.0.zip",
+    "ref": "v0.47.0",
+    "url": "https://proxy.golang.org/golang.org/x/image/@v/v0.47.0.zip",
+    "sha256": "3666e9fe5b8d6110471d649641e680bb117c86495d0aa2c4d8673e87d9ac6c3c"
+  },
+  {
+    "repo": "golang.org/x/crypto",
+    "file": "go/golang.org-x-crypto-v0.57.0.zip",
+    "ref": "v0.57.0",
+    "url": "https://proxy.golang.org/golang.org/x/crypto/@v/v0.57.0.zip",
+    "sha256": "856c916b92f1fc5b53983c04f6249f632f56c47ebc003bbcdfc503500dfb58b8"
+  },
+  {
+    "repo": "golang.org/x/sys",
+    "file": "go/golang.org-x-sys-v0.49.0.zip",
+    "ref": "v0.49.0",
+    "url": "https://proxy.golang.org/golang.org/x/sys/@v/v0.49.0.zip",
+    "sha256": "e73a06591ca0d7016ce3ccb45c36a8ed7128468aecc1a357f94d815c760c6b31"
+  }
+]
